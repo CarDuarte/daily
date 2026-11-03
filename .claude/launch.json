@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "daily",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 4400
+    },
+    {
+      "name": "daily-production",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 4400
+    }
+  ]
+}

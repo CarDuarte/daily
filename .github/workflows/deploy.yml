@@ -1,0 +1,148 @@
+# Vercel never builds from Git (vercel.json turns that off): this workflow runs the tests, builds
+# on the runner and uploads the prebuilt output. Pushes to main go to production, pull requests
+# from this repository to a preview. Setup and secrets: README, "Deploy to Vercel".
+name: Deploy to Vercel
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 24
+  VERCEL_CLI_VERSION: 63.1.2
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: test
+    # Pull requests from forks get no secrets, so they are tested but never deployed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      TARGET: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      # The app reads request bodies itself (Express); Vercel's request helpers would consume them first.
+      NODEJS_HELPERS: '0'
+    steps:
+      - name: Check the Vercel secrets
+        run: |
+          missing=""
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. Add them under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      # vercel pull only says "Could not retrieve Project Settings"; this says which secret to fix.
+      - name: Check that the token can open the project
+        run: |
+          api() { curl -sS -o response.json -w '%{http_code}' -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com$1"; }
+          said() { jq -c '.error // .' response.json 2>/dev/null || cat response.json; }
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ "${!name}" != "$(printf '%s' "${!name}" | tr -d '[:space:]')" ]; then
+              echo "::error::$name has a space or a line break in it. Paste the value again without it."
+              exit 1
+            fi
+          done
+          # The CLI looks up the token's user before anything else. A token Vercel doesn't know gets 403;
+          # one limited to a team or a project gets 404 there, so the CLI can't use it.
+          status=$(api /v2/user)
+          if [ "$status" = 404 ]; then
+            echo "::error::VERCEL_TOKEN is probably limited to a team or a project, and the Vercel CLI can't use such a token. Create one with the scope Full Account and update the secret. Vercel said: $(said)"
+            exit 1
+          elif [ "$status" != 200 ]; then
+            echo "::error::Vercel rejected VERCEL_TOKEN (HTTP $status). Create a new token and update the secret. Vercel said: $(said)"
+            exit 1
+          fi
+          status=$(api "/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID")
+          [ "$status" = 200 ] && exit 0
+          echo "::error::VERCEL_TOKEN can't open the project in VERCEL_PROJECT_ID under the team in VERCEL_ORG_ID (HTTP $status). Vercel said: $(said)"
+          case "$VERCEL_ORG_ID" in
+            team_*) ;;
+            *) echo "VERCEL_ORG_ID must be a Team ID, starting with team_ (Team Settings > General > Team ID). Personal accounts have a team too: the Vercel ID under Account Settings doesn't work." ;;
+          esac
+          case "$VERCEL_PROJECT_ID" in
+            prj_*) ;;
+            *) echo "VERCEL_PROJECT_ID must be the Project ID, starting with prj_ (the project > Settings > General > Project ID)." ;;
+          esac
+          api /v2/teams > /dev/null
+          teams=$(jq -r '.teams[]?.id' response.json)
+          echo "Teams this token can use:"
+          jq -r '.teams[]? | "  \(.id)  (\(.slug))"' response.json
+          for team in $teams; do
+            if [ "$(api "/v9/projects/$VERCEL_PROJECT_ID?teamId=$team")" = 200 ]; then
+              echo "The project is in team $team: set VERCEL_ORG_ID to that Team ID."
+            fi
+          done
+          exit 1
+
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+      - name: Pull the Vercel project settings
+        run: vercel pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
+
+      # The deployment needs these at runtime; without them it shows a setup message instead of
+      # your data. vercel pull writes the target's variables to .vercel/.env.<target>.local, except
+      # values marked Sensitive, which can't be read back, so a missing one is only a warning.
+      - name: Check the app's environment variables
+        run: |
+          file=".vercel/.env.$TARGET.local"
+          has() { grep -qE "^($1)=" "$file" 2>/dev/null; }
+          has 'DATABASE_URL|POSTGRES_URL' || echo "::warning::No DATABASE_URL for the $TARGET environment. Connect a Postgres database in Vercel (Storage > Neon) for it, or check that the variable isn't marked Sensitive."
+          for name in APP_PASSWORD SESSION_SECRET; do
+            has "$name" || echo "::warning::$name isn't set for the $TARGET environment in Vercel (Settings > Environment Variables), or it is marked Sensitive and can't be checked from here."
+          done
+
+      - name: Build
+        run: |
+          if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
+          vercel build $prod --token="$VERCEL_TOKEN"
+
+      # GIT_DIR points at a directory that does not exist so that Git finds no repository here. With the
+      # repository visible, the CLI sends Vercel the commit's author, and Vercel blocks commits it can't
+      # match to a GitHub account, such as the ones GitHub writes with a private noreply email (merges
+      # from the website, a pull request's test merge).
+      - name: Deploy
+        id: deploy
+        env:
+          GIT_DIR: ${{ runner.temp }}/no-git
+        run: |
+          set -o pipefail
+          if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
+          vercel deploy --prebuilt $prod --token="$VERCEL_TOKEN" | tee deploy.log
+          url=$(grep -oE 'https://[A-Za-z0-9.-]+\.vercel\.app' deploy.log | head -1 || true)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Deployed to $TARGET: ${url:-see the Vercel dashboard}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+# Your personal tracker data and its backups
+data/
+# Local secrets (DATABASE_URL, APP_PASSWORD, SESSION_SECRET); see .env.example
+.env
+.env.*
+!.env.example
+# Written by `vercel pull` / `vercel link`
+.vercel/
+*.log

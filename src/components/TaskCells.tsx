@@ -1,0 +1,205 @@
+import type { ReactNode } from 'react';
+import { ListChecks, Maximize2, StickyNote, Sun } from 'lucide-react';
+import { openTask, setTaskDone, updateTask } from '../actions';
+import { fillOf, inkOf } from '../lib/colors';
+import { formatRelative, todayKey } from '../lib/dates';
+import { effectiveProgress, isDone, priorityOf, statusOf } from '../lib/logic';
+import { hrefOf } from '../router';
+import { useDb } from '../state';
+import type { Project, Task } from '../types';
+import { CheckCircle, DateButton, Dot, InlineText, LabelPicker, Pill, ProgressBar, ProgressSlider, useAnchor } from './ui';
+
+export function dueTone(task: Task, done: boolean, today = todayKey()): 'overdue' | 'today' | null {
+  if (!task.dueDate || done) return null;
+  if (task.dueDate < today) return 'overdue';
+  return task.dueDate === today ? 'today' : null;
+}
+
+export function StatusCell({ task }: { task: Task }) {
+  const { settings } = useDb();
+  const { anchor, toggle, close } = useAnchor();
+  const status = statusOf(settings, task.statusId);
+  return (
+    <div className="cell cell-label">
+      <button
+        type="button"
+        className="label-cell"
+        style={{ background: fillOf(status.color), color: inkOf(status.color) }}
+        onClick={toggle}
+        aria-haspopup="listbox"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Status: ${status.name}. Change status`}
+      >
+        {status.name}
+      </button>
+      <LabelPicker
+        anchor={anchor}
+        onClose={close}
+        labels={settings.statuses}
+        value={task.statusId}
+        onPick={(id) => id && updateTask(task.id, { statusId: id })}
+      />
+    </div>
+  );
+}
+
+export function PriorityCell({ task }: { task: Task }) {
+  const { settings } = useDb();
+  const { anchor, toggle, close } = useAnchor();
+  const priority = priorityOf(settings, task.priorityId);
+  return (
+    <div className="cell cell-label">
+      <button
+        type="button"
+        className={`label-cell${priority ? '' : ' empty'}`}
+        style={priority ? { background: fillOf(priority.color), color: inkOf(priority.color) } : undefined}
+        onClick={toggle}
+        aria-haspopup="listbox"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Priority: ${priority?.name ?? 'none'}. Change priority`}
+      >
+        {priority?.name ?? ''}
+      </button>
+      <LabelPicker
+        anchor={anchor}
+        onClose={close}
+        labels={settings.priorities}
+        value={task.priorityId}
+        noneLabel="No priority"
+        onPick={(id) => updateTask(task.id, { priorityId: id })}
+      />
+    </div>
+  );
+}
+
+export function ProgressCell({ task }: { task: Task }) {
+  const { settings } = useDb();
+  return (
+    <div className="cell cell-progress">
+      <ProgressSlider
+        value={effectiveProgress(settings, task)}
+        label={`Progress of ${task.title}`}
+        onCommit={(progress) => updateTask(task.id, { progress })}
+      />
+    </div>
+  );
+}
+
+export function DateCell({ task, field }: { task: Task; field: 'startDate' | 'dueDate' }) {
+  const { settings } = useDb();
+  const tone = field === 'dueDate' ? dueTone(task, isDone(settings, task)) : null;
+  return (
+    <div className="cell cell-date">
+      <DateButton
+        value={task[field]}
+        onChange={(v) => updateTask(task.id, field === 'dueDate' ? { dueDate: v } : { startDate: v })}
+        tone={tone}
+        placeholder=""
+        label={field === 'dueDate' ? 'Due date' : 'Start date'}
+      />
+    </div>
+  );
+}
+
+export function TaskBadges({ task }: { task: Task }) {
+  const subDone = task.subtasks.filter((s) => s.done).length;
+  return (
+    <span className="badges">
+      {task.subtasks.length > 0 && (
+        <span className="badge" title="Subtasks done">
+          <ListChecks size={13} aria-hidden="true" />
+          {subDone}/{task.subtasks.length}
+        </span>
+      )}
+      {task.notes.trim() && (
+        <span className="badge" title="Has notes">
+          <StickyNote size={13} aria-label="Has notes" />
+        </span>
+      )}
+      {task.plannedFor === todayKey() && (
+        <span className="badge" title="Planned for today">
+          <Sun size={13} aria-label="Planned for today" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function TaskTitleCell({ task }: { task: Task }) {
+  const { settings } = useDb();
+  const done = isDone(settings, task);
+  return (
+    <div className="cell cell-title">
+      <CheckCircle
+        checked={done}
+        onChange={(v) => setTaskDone(task.id, v)}
+        label={done ? `Mark ${task.title} as not done` : `Mark ${task.title} as done`}
+      />
+      <InlineText
+        value={task.title}
+        onSave={(title) => updateTask(task.id, { title })}
+        className={`task-title${done ? ' is-done' : ''}`}
+        label="task name"
+      />
+      <TaskBadges task={task} />
+      <button type="button" className="open-btn" onClick={() => openTask(task.id)} aria-label={`Open ${task.title}`}>
+        <Maximize2 size={13} aria-hidden="true" />
+        <span>Open</span>
+      </button>
+    </div>
+  );
+}
+
+export function ProjectChip({ project }: { project: Project }) {
+  return (
+    <a className="project-chip" href={hrefOf({ page: 'project', id: project.id })} onClick={(e) => e.stopPropagation()}>
+      <Dot color={project.color} size={8} />
+      <span>{project.name}</span>
+    </a>
+  );
+}
+
+/** A compact one-line task, for lists on the Home and Today pages. */
+export function TaskLine({
+  task,
+  showProject = true,
+  showDue = true,
+  actions,
+}: {
+  task: Task;
+  showProject?: boolean;
+  showDue?: boolean;
+  actions?: ReactNode;
+}) {
+  const db = useDb();
+  const { settings } = db;
+  const done = isDone(settings, task);
+  const project = db.projects.find((p) => p.id === task.projectId);
+  const status = statusOf(settings, task.statusId);
+  const progress = effectiveProgress(settings, task);
+  const tone = dueTone(task, done);
+  return (
+    <div className={`task-line${done ? ' is-done' : ''}`}>
+      <CheckCircle
+        checked={done}
+        onChange={(v) => setTaskDone(task.id, v)}
+        label={done ? `Mark ${task.title} as not done` : `Mark ${task.title} as done`}
+      />
+      <button type="button" className="task-line-title" onClick={() => openTask(task.id)}>
+        {task.title}
+      </button>
+      <span className="task-line-meta">
+        {showProject && project && <ProjectChip project={project} />}
+        <Pill color={status.color} className="sm">
+          {status.name}
+        </Pill>
+        <span className="task-line-progress">
+          <ProgressBar value={progress} size="sm" label={`Progress of ${task.title}`} />
+          <span className="num">{progress}%</span>
+        </span>
+        {showDue && task.dueDate && <span className={`due${tone ? ` tone-${tone}` : ''}`}>{formatRelative(task.dueDate)}</span>}
+        {actions}
+      </span>
+    </div>
+  );
+}
