@@ -100,9 +100,10 @@ async function loadState() {
   let loaded = fromServer(state.collections);
   if (!loaded) {
     // First run: store the welcome data. Fixed ids keep a second tab from duplicating it.
+    // Reloading afterwards keeps any records that were stored before the settings existed.
     const seed = buildSeed(todayKey());
     await enqueue(() => api.batch(everything(seed)));
-    loaded = seed;
+    loaded = fromServer((await enqueue(() => api.state())).collections) ?? seed;
   }
   dbAtom.set(loaded);
   lastLoadedAt = Date.now();

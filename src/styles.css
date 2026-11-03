@@ -2526,8 +2526,9 @@ textarea.inline-input {
 }
 
 .cell-title {
+  position: relative;
   gap: 8px;
-  padding: 0 8px 0 4px;
+  padding: 6px 8px 6px 4px;
 }
 
 .cell-title .inline-text,
@@ -2555,13 +2556,17 @@ textarea.inline-input {
   font-size: 12px;
 }
 
+/* Overlays the end of the name on hover, so it never takes room from the name itself. */
 .open-btn {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: none;
-  margin-left: auto;
   height: 24px;
+  box-shadow: var(--shadow-1);
   padding: 0 8px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
