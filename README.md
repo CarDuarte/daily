@@ -7,20 +7,21 @@ day and log time, routines, and a dashboard.
 ## What it does
 
 - **Projects** are boards split into groups (sections). Every task has a status, priority,
-  progress %, start and due dates, subtasks, notes, tags and an estimate. Use the **Table** view
-  (drag rows by the handle to reorder them or move them between groups) or the **Kanban** view
-  (drag cards between statuses).
+  owner (the person responsible), progress %, start and due dates, subtasks, notes, tags and an
+  estimate. Use the **Table** view (drag rows by the handle to reorder them or move them between
+  groups) or the **Kanban** view (drag cards between statuses).
 - **Percentages**: set a task's progress with its slider, or by checking off its subtasks. Done
   always means 100%, and reaching 100% marks the task done. A project's progress is the average
   of its tasks, or a number you set by hand.
 - **Today**: plan the day (new tasks or existing ones), see what is overdue and due, log time
   with the form or the timer in the top bar, check off routines, and keep notes for the day. The
   arrows go to other days.
-- **My work**: every open task across projects, grouped by due date, project, status or priority.
+- **My work**: every open task across projects, grouped by due date, project, status, priority
+  or owner.
 - **Home**: the week's numbers, project progress, time logged over 14 days, open tasks by status
   and time per project.
-- **Settings**: rename statuses and priorities and pick their colors, week start, daily time
-  goal, routines, export and import, light or dark theme.
+- **Settings**: rename statuses and priorities and pick their colors, the people tasks can
+  belong to, week start, daily time goal, routines, export and import, light or dark theme.
 - **Search** tasks and projects with Ctrl+K.
 
 ## Run it on your computer
