@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, ListTodo, Search } from 'lucide-react';
-import { DateCell, PriorityCell, ProgressCell, ProjectChip, StatusCell, TaskTitleCell } from '../components/TaskCells';
+import { DateCell, OwnerCell, PriorityCell, ProgressCell, ProjectChip, StatusCell, TaskTitleCell } from '../components/TaskCells';
 import { Dot, EmptyState, Segmented, useLocalState } from '../components/ui';
 import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { byOrder, isDone, priorityRank, statusOf } from '../lib/logic';
 import { useDb } from '../state';
 import type { DB, Task } from '../types';
 
-type GroupBy = 'due' | 'project' | 'status' | 'priority';
+type GroupBy = 'due' | 'project' | 'status' | 'priority' | 'owner';
 
 interface Section {
   key: string;
@@ -79,6 +79,7 @@ export function MyWorkPage() {
             { value: 'project', label: 'Project' },
             { value: 'status', label: 'Status' },
             { value: 'priority', label: 'Priority' },
+            { value: 'owner', label: 'Owner' },
           ]}
         />
         <label className="toggle">
@@ -112,6 +113,7 @@ export function MyWorkPage() {
                       <div className="cell">Project</div>
                       <div className="cell center">Status</div>
                       <div className="cell center">Priority</div>
+                      <div className="cell center">Owner</div>
                       <div className="cell center">Progress</div>
                       <div className="cell center">Due</div>
                     </div>
@@ -138,6 +140,7 @@ function WorkRow({ task }: { task: Task }) {
       <div className="cell cell-project">{project && <ProjectChip project={project} />}</div>
       <StatusCell task={task} />
       <PriorityCell task={task} />
+      <OwnerCell task={task} />
       <ProgressCell task={task} />
       <DateCell task={task} field="dueDate" />
     </div>
@@ -169,6 +172,15 @@ function buildSections(db: DB, tasks: Task[], groupBy: GroupBy): Section[] {
     return [
       ...settings.priorities.map((p) => ({ key: p.id, title: p.name, color: p.color, tasks: tasks.filter((t) => t.priorityId === p.id) })),
       { key: 'none', title: 'No priority', tasks: tasks.filter((t) => !t.priorityId || !known.has(t.priorityId)) },
+    ]
+      .map((s) => ({ ...s, tasks: sorted(s.tasks) }))
+      .filter((s) => s.tasks.length);
+  }
+  if (groupBy === 'owner') {
+    const known = new Set(settings.people.map((p) => p.id));
+    return [
+      ...settings.people.map((p) => ({ key: p.id, title: p.name, color: p.color, tasks: tasks.filter((t) => t.ownerId === p.id) })),
+      { key: 'none', title: 'No owner', tasks: tasks.filter((t) => !t.ownerId || !known.has(t.ownerId)) },
     ]
       .map((s) => ({ ...s, tasks: sorted(s.tasks) }))
       .filter((s) => s.tasks.length);

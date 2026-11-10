@@ -2388,8 +2388,8 @@ textarea.inline-input {
 }
 
 .group {
-  --board-cols: 6px 26px minmax(260px, 1fr) 136px 116px 172px 104px 104px 40px;
-  min-width: 964px;
+  --board-cols: 6px 26px minmax(260px, 1fr) 136px 116px 116px 172px 104px 104px 40px;
+  min-width: 1080px;
   margin-bottom: 26px;
 }
 
@@ -2832,7 +2832,7 @@ textarea.inline-input {
 /* ========================================================================== My work */
 
 .work-section {
-  min-width: 920px;
+  min-width: 1036px;
   margin-bottom: 22px;
 }
 
@@ -2862,7 +2862,7 @@ textarea.inline-input {
 
 .wrow {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) 170px 136px 116px 172px 104px;
+  grid-template-columns: minmax(240px, 1fr) 170px 136px 116px 116px 172px 104px;
   min-height: 40px;
   border-bottom: 1px solid var(--grid);
 }

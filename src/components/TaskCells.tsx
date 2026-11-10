@@ -3,7 +3,7 @@ import { ListChecks, Maximize2, StickyNote, Sun } from 'lucide-react';
 import { openTask, setTaskDone, updateTask } from '../actions';
 import { fillOf, inkOf } from '../lib/colors';
 import { formatRelative, todayKey } from '../lib/dates';
-import { effectiveProgress, isDone, priorityOf, statusOf } from '../lib/logic';
+import { effectiveProgress, isDone, ownerOf, priorityOf, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
 import { useDb } from '../state';
 import type { Project, Task } from '../types';
@@ -67,6 +67,35 @@ export function PriorityCell({ task }: { task: Task }) {
         value={task.priorityId}
         noneLabel="No priority"
         onPick={(id) => updateTask(task.id, { priorityId: id })}
+      />
+    </div>
+  );
+}
+
+export function OwnerCell({ task }: { task: Task }) {
+  const { settings } = useDb();
+  const { anchor, toggle, close } = useAnchor();
+  const owner = ownerOf(settings, task.ownerId);
+  return (
+    <div className="cell cell-label">
+      <button
+        type="button"
+        className={`label-cell${owner ? '' : ' empty'}`}
+        style={owner ? { background: fillOf(owner.color), color: inkOf(owner.color) } : undefined}
+        onClick={toggle}
+        aria-haspopup="listbox"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Owner: ${owner?.name ?? 'none'}. Change owner`}
+      >
+        {owner?.name ?? ''}
+      </button>
+      <LabelPicker
+        anchor={anchor}
+        onClose={close}
+        labels={settings.people}
+        value={task.ownerId}
+        noneLabel="No owner"
+        onPick={(id) => updateTask(task.id, { ownerId: id })}
       />
     </div>
   );

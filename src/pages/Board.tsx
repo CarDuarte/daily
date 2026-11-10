@@ -19,6 +19,7 @@ import {
   Sun,
   Table2,
   Trash2,
+  UserRound,
 } from 'lucide-react';
 import {
   confirmDeleteProject,
@@ -36,7 +37,7 @@ import {
   updateProject,
   updateTask,
 } from '../actions';
-import { DateCell, dueTone, PriorityCell, ProgressCell, StatusCell, TaskBadges, TaskTitleCell } from '../components/TaskCells';
+import { DateCell, dueTone, OwnerCell, PriorityCell, ProgressCell, StatusCell, TaskBadges, TaskTitleCell } from '../components/TaskCells';
 import {
   ColorSwatches,
   Dot,
@@ -57,6 +58,7 @@ import {
   byOrder,
   effectiveProgress,
   isDone,
+  ownerOf,
   priorityOf,
   PROJECT_STATUSES,
   projectProgress,
@@ -320,6 +322,7 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
             <div className="cell">Task</div>
             <div className="cell center">Status</div>
             <div className="cell center">Priority</div>
+            <div className="cell center">Owner</div>
             <div className="cell center">Progress</div>
             <div className="cell center">Start</div>
             <div className="cell center">Due</div>
@@ -337,6 +340,7 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
               <div className="cell summary-cell">
                 <StatusBattery tasks={tasks} />
               </div>
+              <div className="cell" />
               <div className="cell" />
               <div className="cell summary-cell">
                 <ProgressBar value={progress} size="sm" label={`Average progress of ${group.name}`} />
@@ -399,6 +403,7 @@ function TaskRow({ task, group }: { task: Task; group: Group }) {
       <TaskTitleCell task={task} />
       <StatusCell task={task} />
       <PriorityCell task={task} />
+      <OwnerCell task={task} />
       <ProgressCell task={task} />
       <DateCell task={task} field="startDate" />
       <DateCell task={task} field="dueDate" />
@@ -542,6 +547,7 @@ function KanbanCard({ task, group }: { task: Task; group?: Group }) {
   const { settings } = useDb();
   const done = isDone(settings, task);
   const priority = priorityOf(settings, task.priorityId);
+  const owner = ownerOf(settings, task.ownerId);
   const progress = effectiveProgress(settings, task);
   const tone = dueTone(task, done);
   return (
@@ -570,6 +576,12 @@ function KanbanCard({ task, group }: { task: Task; group?: Group }) {
         {priority && (
           <Pill color={priority.color} className="sm">
             {priority.name}
+          </Pill>
+        )}
+        {owner && (
+          <Pill color={owner.color} className="sm">
+            <UserRound size={12} aria-label="Owner" />
+            {owner.name}
           </Pill>
         )}
       </div>

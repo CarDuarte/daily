@@ -16,7 +16,7 @@ import {
 import { fillOf, inkOf } from '../lib/colors';
 import { formatDate, formatMinutes, formatTimestamp, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
-import { byOrder, effectiveProgress, isDone, priorityOf, statusOf } from '../lib/logic';
+import { byOrder, effectiveProgress, isDone, ownerOf, priorityOf, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
 import { openTaskAtom, useAtom, useDb } from '../state';
 import type { Subtask, Task } from '../types';
@@ -57,6 +57,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const done = isDone(settings, task);
   const status = statusOf(settings, task.statusId);
   const priority = priorityOf(settings, task.priorityId);
+  const owner = ownerOf(settings, task.ownerId);
   const project = db.projects.find((p) => p.id === task.projectId);
   const groups = db.groups.filter((g) => g.projectId === task.projectId).sort(byOrder);
   const projects = db.projects.filter((p) => p.status !== 'archived' || p.id === task.projectId).sort(byOrder);
@@ -67,6 +68,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const subDone = task.subtasks.filter((s) => s.done).length;
   const statusPicker = useAnchor();
   const priorityPicker = useAnchor();
+  const ownerPicker = useAnchor();
   const menu = useAnchor();
 
   return (
@@ -184,6 +186,27 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
               value={task.priorityId}
               noneLabel="No priority"
               onPick={(id) => updateTask(task.id, { priorityId: id })}
+            />
+          </div>
+
+          <span className="field-label">Owner</span>
+          <div>
+            <button
+              type="button"
+              className={`pill-btn${owner ? '' : ' empty'}`}
+              style={owner ? { background: fillOf(owner.color), color: inkOf(owner.color) } : undefined}
+              onClick={ownerPicker.toggle}
+              aria-label={`Owner: ${owner?.name ?? 'none'}. Change owner`}
+            >
+              {owner?.name ?? 'Set owner'}
+            </button>
+            <LabelPicker
+              anchor={ownerPicker.anchor}
+              onClose={ownerPicker.close}
+              labels={settings.people}
+              value={task.ownerId}
+              noneLabel="No owner"
+              onPick={(id) => updateTask(task.id, { ownerId: id })}
             />
           </div>
 
