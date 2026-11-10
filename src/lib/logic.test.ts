@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../types';
 import { addDays, parseDuration, startOfWeek } from './dates';
-import { applyTaskRules, buildSeed, defaultSettings, effectiveProgress, projectProgress, routineStreak } from './logic';
+import {
+  applyTaskRules,
+  buildSeed,
+  defaultSettings,
+  effectiveProgress,
+  ownerOf,
+  projectProgress,
+  routineStreak,
+  taskDefaults,
+} from './logic';
 
 const settings = defaultSettings();
 const seed = buildSeed('2026-11-03');
@@ -104,5 +113,20 @@ describe('dates', () => {
     expect(startOfWeek('2026-11-03', 0)).toBe('2026-11-01');
     expect(addDays('2026-10-31', 1)).toBe('2026-11-01');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+});
+
+describe('owners', () => {
+  const settings = { ...defaultSettings(), people: [{ id: 'carlos', name: 'Carlos', color: 'blue' }] };
+
+  it('starts with no people and new tasks without an owner', () => {
+    expect(defaultSettings().people).toEqual([]);
+    expect(taskDefaults(defaultSettings()).ownerId).toBeNull();
+  });
+
+  it('finds a task owner by id, and none for a missing or removed person', () => {
+    expect(ownerOf(settings, 'carlos')?.name).toBe('Carlos');
+    expect(ownerOf(settings, null)).toBeNull();
+    expect(ownerOf(settings, 'gone')).toBeNull();
   });
 });

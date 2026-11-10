@@ -531,23 +531,26 @@ export function setDayNote(date: string, text: string) {
   commit(text.trim() ? { put: [put('dayNotes', { id: date, text })], del: [] } : { put: [], del: [del('dayNotes', date)] });
 }
 
-/** Saves settings; tasks using a removed status or priority fall back to a default. */
+/** Saves settings; tasks using a removed status, priority or person fall back to a default (or none). */
 export function updateSettings(next: Settings) {
   const d = db();
   const statusIds = new Set(next.statuses.map((s) => s.id));
   const priorityIds = new Set(next.priorities.map((p) => p.id));
+  const personIds = new Set(next.people.map((p) => p.id));
   const fallback = defaultStatusId(next);
   const stamp = now();
   const puts: Changes['put'] = [put('meta', { id: 'settings', ...next })];
   for (const t of d.tasks) {
     const statusGone = !statusIds.has(t.statusId);
     const priorityGone = t.priorityId !== null && !priorityIds.has(t.priorityId);
-    if (!statusGone && !priorityGone) continue;
+    const ownerGone = t.ownerId !== null && !personIds.has(t.ownerId);
+    if (!statusGone && !priorityGone && !ownerGone) continue;
     puts.push(
       put('tasks', {
         ...t,
         statusId: statusGone ? fallback : t.statusId,
         priorityId: priorityGone ? null : t.priorityId,
+        ownerId: ownerGone ? null : t.ownerId,
         updatedAt: stamp,
       }),
     );

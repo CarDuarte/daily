@@ -2,7 +2,7 @@ export type ID = string;
 
 export type StatusKind = 'todo' | 'active' | 'done';
 
-/** A status or priority. `color` is a color token from lib/colors.ts (or any CSS color). */
+/** A status, priority or person. `color` is a color token from lib/colors.ts (or any CSS color). */
 export interface Label {
   id: string;
   name: string;
@@ -14,6 +14,8 @@ export interface Settings {
   statuses: Label[];
   /** Highest priority first. */
   priorities: Label[];
+  /** People a task can belong to. */
+  people: Label[];
   weekStartsOn: 0 | 1;
   dailyGoalMinutes: number;
 }
@@ -61,6 +63,8 @@ export interface Task {
   title: string;
   statusId: string;
   priorityId: string | null;
+  /** The person responsible for the task (an id from settings.people). */
+  ownerId: string | null;
   progress: number;
   startDate: string | null;
   dueDate: string | null;

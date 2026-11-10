@@ -1,17 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import type { DB } from '../types';
-import { buildSeed } from './logic';
-import { applyChanges, everything, fromServer, toCollections } from './wire';
+import { buildSeed, defaultSettings } from './logic';
+import { applyChanges, everything, fromServer, normalizeSettings, toCollections } from './wire';
 
 describe('wire format', () => {
   it('round-trips the whole database through the server records', () => {
+    const seed = buildSeed('2026-11-03');
     const db: DB = {
-      ...buildSeed('2026-11-03'),
+      ...seed,
+      settings: { ...seed.settings, people: [{ id: 'carlos', name: 'Carlos', color: 'blue' }] },
+      tasks: seed.tasks.map((t, i) => (i === 0 ? { ...t, ownerId: 'carlos' } : t)),
       routineChecks: { '2026-11-03': ['seed-r1'] },
       dayNotes: { '2026-11-03': 'A good day' },
       timer: { title: 'Writing', projectId: 'seed-tour', taskId: null, startedAt: '2026-11-03T09:00:00.000Z' },
     };
     expect(fromServer(toCollections(db) as never)).toEqual(db);
+  });
+
+  it('loads settings stored before people existed, and tasks without an owner', () => {
+    const db = fromServer({
+      meta: [{ id: 'settings', statuses: defaultSettings().statuses, priorities: [], weekStartsOn: 1, dailyGoalMinutes: 60 }],
+      tasks: [{ id: 't1', projectId: 'p', groupId: 'g', title: 'Old task', statusId: 'todo', priorityId: null }],
+    });
+    expect(db?.settings.people).toEqual([]);
+    expect(db?.tasks[0].ownerId).toBeNull();
+  });
+
+  it('keeps stored people, dropping malformed ones', () => {
+    const settings = normalizeSettings({
+      people: [{ id: 'jorge', name: 'Jorge', color: 'orange' }, { id: 'x' }, { id: 'luis', name: 'Luis' }],
+    });
+    expect(settings.people).toEqual([
+      { id: 'jorge', name: 'Jorge', color: 'orange' },
+      { id: 'luis', name: 'Luis', color: 'gray' },
+    ]);
   });
 
   it('reports a first run when there are no settings yet', () => {

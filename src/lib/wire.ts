@@ -43,6 +43,7 @@ export function normalizeSettings(raw: Record<string, unknown>): Settings {
   return {
     statuses: statuses.length ? statuses : defaults.statuses,
     priorities: Array.isArray(raw.priorities) ? normalizeLabels(raw.priorities, []) : defaults.priorities,
+    people: Array.isArray(raw.people) ? normalizeLabels(raw.people, []) : [],
     weekStartsOn: raw.weekStartsOn === 0 ? 0 : 1,
     dailyGoalMinutes:
       typeof raw.dailyGoalMinutes === 'number' && raw.dailyGoalMinutes >= 0 ? raw.dailyGoalMinutes : defaults.dailyGoalMinutes,

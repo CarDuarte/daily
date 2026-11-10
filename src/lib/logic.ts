@@ -15,6 +15,7 @@ export function defaultSettings(): Settings {
       { id: 'medium', name: 'Medium', color: 'p2' },
       { id: 'low', name: 'Low', color: 'p1' },
     ],
+    people: [],
     weekStartsOn: 1,
     dailyGoalMinutes: 360,
   };
@@ -45,6 +46,7 @@ export function taskDefaults(settings: Settings): Omit<Task, 'id' | 'projectId' 
     title: 'New task',
     statusId: defaultStatusId(settings),
     priorityId: null,
+    ownerId: null,
     progress: 0,
     startDate: null,
     dueDate: null,
@@ -76,7 +78,7 @@ export const PROJECT_STATUSES: { id: ProjectStatus; name: string; color: string 
 export const projectStatusLabel = (status: ProjectStatus) =>
   PROJECT_STATUSES.find((s) => s.id === status) ?? PROJECT_STATUSES[0];
 
-// ---------- statuses & priorities
+// ---------- statuses, priorities & people
 
 export function statusOf(settings: Settings, id: string | null | undefined): Label {
   return settings.statuses.find((s) => s.id === id) ?? settings.statuses[0];
@@ -84,6 +86,10 @@ export function statusOf(settings: Settings, id: string | null | undefined): Lab
 
 export function priorityOf(settings: Settings, id: string | null | undefined): Label | null {
   return id ? settings.priorities.find((p) => p.id === id) ?? null : null;
+}
+
+export function ownerOf(settings: Settings, id: string | null | undefined): Label | null {
+  return id ? settings.people.find((p) => p.id === id) ?? null : null;
 }
 
 export function kindOf(settings: Settings, statusId: string | null | undefined): StatusKind {
