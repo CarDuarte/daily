@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Download, LogOut, Monitor, Moon, Plus, Repeat, Sun,
 import { confirmDialog, exportData, importData, logout, updateSettings } from '../actions';
 import { RoutinesDialog } from '../components/Dialogs';
 import { ColorSwatches, Pill, Popover, Segmented, useAnchor } from '../components/ui';
-import { colorName, fillOf, LABEL_COLORS } from '../lib/colors';
+import { CATEGORICAL, colorName, fillOf, LABEL_COLORS } from '../lib/colors';
 import { newId } from '../lib/ids';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { sessionAtom, storageAtom, useAtom, useDb } from '../state';
@@ -12,7 +12,8 @@ import type { Label, Settings, StatusKind } from '../types';
 function validate(s: Settings): string[] {
   const errors: string[] = [];
   if (!s.statuses.length) errors.push('Keep at least one status.');
-  if (s.statuses.some((l) => !l.name.trim()) || s.priorities.some((l) => !l.name.trim())) errors.push('Every label needs a name.');
+  if ([...s.statuses, ...s.priorities].some((l) => !l.name.trim())) errors.push('Every label needs a name.');
+  if (s.people.some((l) => !l.name.trim())) errors.push('Every person needs a name.');
   if (!s.statuses.some((l) => l.kind === 'done')) errors.push('Keep at least one status of type “Done”.');
   if (!s.statuses.some((l) => l.kind !== 'done')) errors.push('Keep at least one status that is not “Done”.');
   if (!(s.dailyGoalMinutes >= 0 && s.dailyGoalMinutes <= 24 * 60)) errors.push('The daily goal must be between 0 and 24 hours.');
@@ -41,16 +42,27 @@ export function SettingsPage() {
   const save = async () => {
     const statusIds = new Set(draft.statuses.map((s) => s.id));
     const priorityIds = new Set(draft.priorities.map((p) => p.id));
-    const affected = db.tasks.filter((t) => !statusIds.has(t.statusId) || (t.priorityId !== null && !priorityIds.has(t.priorityId))).length;
+    const personIds = new Set(draft.people.map((p) => p.id));
+    const affected = db.tasks.filter(
+      (t) =>
+        !statusIds.has(t.statusId) ||
+        (t.priorityId !== null && !priorityIds.has(t.priorityId)) ||
+        (t.ownerId !== null && !personIds.has(t.ownerId)),
+    ).length;
     if (affected) {
       const ok = await confirmDialog({
         title: 'Remove labels in use?',
-        message: `${affected} task${affected === 1 ? ' uses' : 's use'} a status or priority you removed. They will move to the first “To do” status, or lose their priority.`,
+        message: `${affected} task${affected === 1 ? ' uses' : 's use'} a status, priority or person you removed. They will move to the first “To do” status, or lose their priority or owner.`,
         confirmLabel: 'Save changes',
       });
       if (!ok) return;
     }
-    updateSettings({ ...draft, statuses: draft.statuses.map(trimName), priorities: draft.priorities.map(trimName) });
+    updateSettings({
+      ...draft,
+      statuses: draft.statuses.map(trimName),
+      priorities: draft.priorities.map(trimName),
+      people: draft.people.map(trimName),
+    });
   };
 
   return (
@@ -91,11 +103,15 @@ export function SettingsPage() {
           The options in every task’s Status column. “Done” statuses count as 100% and complete the task; moving a task’s progress off 0%
           switches a “To do” status to the first “In progress” one.
         </p>
-        <LabelEditor labels={draft.statuses} withKind onChange={(statuses) => setDraft({ ...draft, statuses })} />
+        <LabelEditor labels={draft.statuses} noun="status" onChange={(statuses) => setDraft({ ...draft, statuses })} />
 
         <h2>Priorities</h2>
         <p className="muted small">Listed from highest to lowest; lists sort by this order.</p>
-        <LabelEditor labels={draft.priorities} onChange={(priorities) => setDraft({ ...draft, priorities })} />
+        <LabelEditor labels={draft.priorities} noun="priority" onChange={(priorities) => setDraft({ ...draft, priorities })} />
+
+        <h2>People</h2>
+        <p className="muted small">Who a task can belong to; pick one in a task’s Owner column. Removing a person leaves their tasks without an owner.</p>
+        <LabelEditor labels={draft.people} noun="person" onChange={(people) => setDraft({ ...draft, people })} />
 
         <h2>Your day</h2>
         <div className="setting-row">
@@ -224,7 +240,18 @@ export function SettingsPage() {
 
 const trimName = (l: Label): Label => ({ ...l, name: l.name.trim() });
 
-function LabelEditor({ labels, onChange, withKind = false }: { labels: Label[]; onChange: (labels: Label[]) => void; withKind?: boolean }) {
+type LabelNoun = 'status' | 'priority' | 'person';
+
+function newLabel(noun: LabelNoun, labels: Label[]): Label {
+  if (noun === 'status') return { id: newId(), name: 'New status', color: 'serious', kind: 'active' };
+  if (noun === 'priority') return { id: newId(), name: 'New priority', color: 'p2' };
+  const used = new Set(labels.map((l) => l.color));
+  const color = CATEGORICAL.find((c) => !used.has(c)) ?? CATEGORICAL[labels.length % CATEGORICAL.length];
+  return { id: newId(), name: 'New person', color };
+}
+
+function LabelEditor({ labels, onChange, noun }: { labels: Label[]; onChange: (labels: Label[]) => void; noun: LabelNoun }) {
+  const withKind = noun === 'status';
   const update = (i: number, patch: Partial<Label>) => onChange(labels.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const move = (i: number, by: -1 | 1) => {
     const next = [...labels];
@@ -232,17 +259,13 @@ function LabelEditor({ labels, onChange, withKind = false }: { labels: Label[]; 
     next.splice(i + by, 0, item);
     onChange(next);
   };
-  const add = () =>
-    onChange([
-      ...labels,
-      withKind ? { id: newId(), name: 'New status', color: 'serious', kind: 'active' } : { id: newId(), name: 'New priority', color: 'p2' },
-    ]);
+  const add = () => onChange([...labels, newLabel(noun, labels)]);
   return (
     <div className="label-editor">
       {labels.map((l, i) => (
         <div key={l.id} className="label-edit-row">
           <ColorButton color={l.color} onChange={(color) => update(i, { color })} />
-          <input className="input" value={l.name} onChange={(e) => update(i, { name: e.target.value })} aria-label="Label name" maxLength={40} />
+          <input className="input" value={l.name} onChange={(e) => update(i, { name: e.target.value })} aria-label={noun === 'person' ? 'Name' : 'Label name'} maxLength={40} />
           <span className="label-preview" aria-hidden="true">
             <Pill color={l.color}>{l.name || '…'}</Pill>
           </span>
@@ -272,7 +295,7 @@ function LabelEditor({ labels, onChange, withKind = false }: { labels: Label[]; 
         </div>
       ))}
       <button type="button" className="btn ghost sm" onClick={add}>
-        <Plus size={14} aria-hidden="true" /> Add {withKind ? 'status' : 'priority'}
+        <Plus size={14} aria-hidden="true" /> Add {noun}
       </button>
     </div>
   );
