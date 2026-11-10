@@ -1455,6 +1455,7 @@ textarea.input,
 .pill {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   height: 22px;
   padding: 0 9px;
   border-radius: 11px;
