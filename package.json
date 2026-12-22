@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "node --watch-path=server server/index.js",
+    "demo": "node --watch-path=server server/index.js --demo",
     "build": "tsc -p tsconfig.json && vite build",
     "start": "node server/index.js --prod",
     "test": "vitest run",

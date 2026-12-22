@@ -1,13 +1,17 @@
 // Local server: the API plus the web app (Vite with hot reload in development, the built
 // files with --prod). On Vercel, api/index.js serves the API and Vercel serves the files.
+// With --demo it uses made-up data in a temporary folder and never opens your own.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApp } from './app.js';
 import { createAuthFromEnv } from './auth.js';
+import { demoCollections } from './demo.js';
+import { createFileStore } from './storage/file.js';
 import { createStoreFromEnv } from './storage/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -16,12 +20,15 @@ if (fs.existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, 
 const args = process.argv.slice(2);
 const production = args.includes('--prod');
 const openOnStart = args.includes('--open');
-const port = Number(process.env.PORT) || 4400;
+const demo = args.includes('--demo');
+const port = Number(process.env.PORT) || (demo ? 4410 : 4400);
 const host = process.env.HOST || '127.0.0.1';
 const loopbackOnly = ['127.0.0.1', 'localhost', '::1'].includes(host);
 const url = `http://localhost:${port}`;
 
-const store = createStoreFromEnv({ dataDir: process.env.DAILY_DATA_DIR || path.join(root, 'data') });
+const store = demo
+  ? await createDemoStore(path.join(os.tmpdir(), 'daily-demo'))
+  : createStoreFromEnv({ dataDir: process.env.DAILY_DATA_DIR || path.join(root, 'data') });
 const auth = createAuthFromEnv();
 
 const app = express();
@@ -61,6 +68,14 @@ server.listen(port, host, () => {
   else if (!loopbackOnly) console.warn(`Warning: listening on ${host} without APP_PASSWORD; anyone on your network can open it.`);
   if (openOnStart) openBrowser(url);
 });
+
+// Starts over with fresh demo data each time.
+async function createDemoStore(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  const demoStore = createFileStore(dir);
+  await demoStore.replace(demoCollections());
+  return demoStore;
+}
 
 // Sends the same headers Vercel would (security policy, asset caching), read from vercel.json.
 function vercelHeaders(configFile) {
