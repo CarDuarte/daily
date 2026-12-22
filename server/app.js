@@ -1,12 +1,26 @@
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import express from 'express';
+import { createAccounts } from './accounts.js';
+import { sameText } from './passwords.js';
+import { createPush, isPushEndpoint } from './push.js';
+import { runMorning } from './morning.js';
 import { HttpError, parseChanges, parseCollections } from './storage/records.js';
 
-/** The JSON API, shared by the local server (server/index.js) and the Vercel function (api/index.js). */
-export function createApp({ store, auth }) {
+const compress = promisify(gzip);
+const MIN_COMPRESS_CHARS = 1024;
+
+/**
+ * The JSON API, shared by the local server (server/index.js) and the Vercel function (api/index.js).
+ * `loadRules` gives the date-based automations and reminders, which the daily job runs.
+ */
+export function createApp({ storage, setupCode, cronSecret = '', publicDeployment = false, passwordCost, contact, loadRules, fetch }) {
   const app = express();
   app.disable('x-powered-by');
 
   const api = express.Router();
+  const accounts = createAccounts({ storage, setupCode, publicDeployment, passwordCost });
+  const push = storage.push ? createPush(storage, { contact, fetch }) : null;
 
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -17,37 +31,84 @@ export function createApp({ store, auth }) {
     }
     next();
   });
+
+  // Vercel calls this once a day (see "crons" in vercel.json) and sends CRON_SECRET along.
+  api.get('/cron/morning', async (req, res) => {
+    if (!cronSecret) throw new HttpError(503, 'Add CRON_SECRET in Vercel to turn on the daily job');
+    if (!sameText(req.get('authorization') ?? '', `Bearer ${cronSecret}`)) throw new HttpError(401, 'Not allowed');
+    if (!storage.accounts) throw new HttpError(503, 'The daily job needs a database');
+    res.json({ ok: true, ...(await runMorning({ storage, push, rules: await loadRules() })) });
+  });
+
+  api.use(accounts.open);
+
+  // Everything below needs a session, and nothing larger than a password is read before this.
+  api.use(accounts.signedIn);
+  api.use(accounts.own);
+  api.use((req, res, next) => {
+    req.store = storage.open(req.user.id);
+    next();
+  });
+
+  // ?since=<version> answers with what changed after that version, or { unchanged: true }.
+  api.get('/state', async (req, res) => {
+    const { version, collections, changes } = await req.store.state(typeof req.query.since === 'string' ? req.query.since : null);
+    if (changes) return sendCompressed(req, res, { version, changes });
+    if (!collections) return res.json({ unchanged: true, version });
+    await sendCompressed(req, res, { version, collections, storage: { kind: storage.kind, location: req.store.location } });
+  });
+
+  // An import holds everything, so the browser sends it compressed; the limit is its full size.
+  // It replaces the shared projects too, which is why it takes an admin.
+  api.post('/import', accounts.adminOnly, express.json({ limit: '64mb' }), async (req, res) => {
+    res.json({ ok: true, ...(await req.store.replace(parseCollections(req.body?.collections))) });
+  });
+
   api.use(express.json({ limit: '4mb' }));
 
-  api.get('/session', (req, res) => {
-    res.json(auth.status(req));
-  });
-
-  api.post('/login', async (req, res) => {
-    await auth.login(req, res);
-    res.json({ ok: true });
-  });
-
-  api.post('/logout', (req, res) => {
-    auth.logout(req, res);
-    res.json({ ok: true });
-  });
-
-  api.use(auth.middleware);
-
-  api.get('/state', async (req, res) => {
-    res.json({ collections: await store.all(), storage: { kind: store.kind, location: store.location } });
-  });
-
   api.post('/batch', async (req, res) => {
-    await store.apply(parseChanges(req.body));
-    res.json({ ok: true });
+    const { base, version, notified = [] } = await req.store.apply(parseChanges(req.body));
+    if (push && notified.length) await push.wake(notified);
+    res.json({ ok: true, base, version });
   });
 
-  api.post('/import', async (req, res) => {
-    await store.replace(parseCollections(req.body?.collections));
-    res.json({ ok: true });
+  api.get('/backups', async (req, res) => {
+    res.json({ backups: await req.store.backups() });
   });
+
+  api.post('/backups', async (req, res) => {
+    res.json({ ok: true, id: await req.store.backup() });
+  });
+
+  api.get('/backups/:id', async (req, res) => {
+    await sendCompressed(req, res, { collections: await req.store.readBackup(req.params.id) });
+  });
+
+  api.post('/backups/:id/restore', accounts.adminOnly, async (req, res) => {
+    res.json({ ok: true, ...(await req.store.restore(req.params.id)) });
+  });
+
+  if (push) {
+    api.get('/push', async (req, res) => {
+      res.json({ key: await push.publicKey() });
+    });
+
+    api.post('/push', async (req, res) => {
+      if (!isPushEndpoint(req.body?.endpoint)) throw new HttpError(400, 'This browser’s push service isn’t supported');
+      await storage.push.add(req.user.id, req.body.endpoint);
+      res.json({ ok: true });
+    });
+
+    api.post('/push/remove', async (req, res) => {
+      if (typeof req.body?.endpoint === 'string') await storage.push.remove([req.body.endpoint]);
+      res.json({ ok: true });
+    });
+
+    // What a push is about; the service worker asks for it (see push.js).
+    api.get('/unread', async (req, res) => {
+      res.json({ notices: await req.store.unread() });
+    });
+  }
 
   api.use((req, res) => {
     res.status(404).json({ error: 'Not found' });
@@ -57,9 +118,21 @@ export function createApp({ store, auth }) {
   api.use((err, req, res, next) => {
     const status = Number(err.status ?? err.statusCode) || 500;
     if (status >= 500 && status !== 503) console.error(err);
-    res.status(status).json({ error: status >= 500 && !err.expose ? `Server error: ${err.message}` : err.message });
+    if (err.expose || status < 500) return res.status(status).json({ error: err.message });
+    // Database errors can name hosts and tables, so only an admin gets to read them.
+    res.status(status).json({
+      error: req.user?.role === 'admin' ? `Server error: ${err.message}` : 'Something went wrong on the server. Its log has the details.',
+    });
   });
 
   app.use('/api', api);
   return app;
+}
+
+/** Vercel limits responses to 4.5 MB as sent; compressed, the same data is about a quarter of its size. */
+async function sendCompressed(req, res, data) {
+  const json = JSON.stringify(data);
+  res.vary('Accept-Encoding');
+  if (json.length < MIN_COMPRESS_CHARS || !req.acceptsEncodings('gzip')) return res.type('json').send(json);
+  res.type('json').set('Content-Encoding', 'gzip').send(await compress(json));
 }

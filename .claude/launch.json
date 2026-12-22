@@ -18,6 +18,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "demo"],
       "port": 4410
+    },
+    {
+      "name": "daily-demo-team",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "demo:team"],
+      "port": 4411
     }
   ]
 }

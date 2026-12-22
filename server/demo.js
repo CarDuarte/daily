@@ -1,6 +1,10 @@
 // Made-up data for "npm run demo": enough projects, tasks and history to try every page.
 // The same day always gives the same data.
-import { emptyCollections } from './storage/records.js';
+import fs from 'node:fs';
+import { hashPassword } from './passwords.js';
+import { createFileStorage } from './storage/file.js';
+import { createPostgresStorage } from './storage/postgres.js';
+import { emptyCollections, OWNER } from './storage/records.js';
 
 const PEOPLE = [
   { id: 'alex', name: 'Alex', color: 'blue' },
@@ -27,6 +31,34 @@ const NOTES = [
   '',
   'Waiting on access. Asked twice so far.',
 ];
+
+const DEMO_PASSWORD = 'just trying daily';
+
+/** One person's data in a folder, started over each time. */
+export async function createDemoStorage(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  const storage = createFileStorage(dir);
+  await storage.open().replace(demoCollections());
+  return storage;
+}
+
+/** Three people who share the projects, in a database that only exists in memory. */
+export async function createTeamDemoStorage() {
+  const { createInProcessPostgres } = await import('./in-process-postgres.js');
+  const storage = createPostgresStorage(await createInProcessPostgres().empty());
+  const password = await hashPassword(DEMO_PASSWORD);
+  const account = (id, name, role) => ({ id, name, role, password, login: `${name.toLowerCase()}@example.com` });
+  await storage.accounts.addOwner(account(OWNER, 'Alex', 'admin'));
+  await storage.accounts.add(account('priya', 'Priya', 'member'));
+  await storage.accounts.add(account('sam', 'Sam', 'member'));
+
+  const collections = demoCollections();
+  const settings = collections.meta.find((m) => m.id === 'settings');
+  settings.people = settings.people.map((person) => ({ ...person, account: person.id === 'alex' ? OWNER : person.id }));
+  collections.projects.find((p) => p.name === 'Learning').members = [OWNER];
+  await storage.open(OWNER).replace(collections);
+  return { ...storage, demoPassword: DEMO_PASSWORD, demoLogins: ['alex@example.com', 'priya@example.com', 'sam@example.com'] };
+}
 
 const pad = (n) => String(n).padStart(2, '0');
 const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -56,9 +88,8 @@ export function demoCollections(now = new Date()) {
         { id: 'low', name: 'Low', color: 'p1' },
       ],
       people: PEOPLE,
-      weekStartsOn: 1,
-      dailyGoalMinutes: 360,
     },
+    { id: 'prefs', weekStartsOn: 1, dailyGoalMinutes: 360, views: [], favorites: ['demo-p0'], collapsed: [] },
     { id: 'timer', timer: null },
   );
 
@@ -66,20 +97,20 @@ export function demoCollections(now = new Date()) {
   const stamps = (created, updated = created) => ({ createdAt: created, updatedAt: updated });
 
   cols.projects.push({
-    ...stamps(at(-90)), id: 'seed-inbox', name: 'Inbox', icon: '📥', color: 'gray', status: 'active', order: 0, favorite: false,
+    ...stamps(at(-90)), id: 'seed-inbox', name: 'Inbox', icon: '📥', color: 'gray', status: 'active', order: 0,
     description: 'Quick tasks that don’t belong to a project yet.', startDate: null, dueDate: null, progressMode: 'auto', manualProgress: 0,
   });
-  cols.groups.push({ ...stamps(at(-90)), id: 'seed-inbox-tasks', projectId: 'seed-inbox', name: 'Tasks', color: 'gray', order: 0, collapsed: false });
+  cols.groups.push({ ...stamps(at(-90)), id: 'seed-inbox-tasks', projectId: 'seed-inbox', name: 'Tasks', color: 'gray', order: 0 });
 
   PROJECTS.forEach((p, pi) => {
     const projectId = `demo-p${pi}`;
     cols.projects.push({
       ...stamps(at(-90)), id: projectId, name: p.name, icon: p.icon, color: colors[pi % colors.length], order: pi + 1,
-      status: pi === 4 ? 'on_hold' : 'active', favorite: pi === 0, description: `A made-up project about the ${p.things[0]} and more.`,
+      status: pi === 4 ? 'on_hold' : 'active', description: `A made-up project about the ${p.things[0]} and more.`,
       startDate: day(-80), dueDate: pi % 2 ? null : day(20 + pi * 9), progressMode: 'auto', manualProgress: 0,
     });
     p.groups.forEach((name, gi) => {
-      cols.groups.push({ ...stamps(at(-90)), id: `${projectId}-g${gi}`, projectId, name, color: colors[(pi + gi) % colors.length], order: gi, collapsed: false });
+      cols.groups.push({ ...stamps(at(-90)), id: `${projectId}-g${gi}`, projectId, name, color: colors[(pi + gi) % colors.length], order: gi });
     });
     p.things.flatMap((thing) => VERBS.map((verb) => `${verb} the ${thing}`)).forEach((title, ti) => {
       if (chance(0.35)) return;
@@ -100,7 +131,6 @@ export function demoCollections(now = new Date()) {
         progress: statusId === 'done' ? 100 : statusId === 'todo' ? 0 : 10 + 5 * Math.floor(random() * 14),
         startDate: chance(0.3) ? day(created) : null,
         dueDate: statusId !== 'done' && chance(0.25) ? day(-4 + Math.floor(random() * 26)) : null,
-        plannedFor: null,
         estimateHours: chance(0.2) ? pick([0.5, 1, 2, 3, 5]) : null,
         tags: [...new Set([pick(p.tags), ...(chance(0.4) ? [pick(p.tags)] : []), ...(chance(0.08) ? ['quick win'] : [])])],
         notes: pick(NOTES),
@@ -116,7 +146,7 @@ export function demoCollections(now = new Date()) {
   // Something for the Today page: two tasks for today, two left over from earlier days.
   const open = cols.tasks.filter((t) => t.statusId !== 'done' && t.projectId !== 'demo-p4');
   [0, 0, -1, -3].forEach((offset, i) => {
-    if (open[i * 7]) open[i * 7].plannedFor = day(offset);
+    if (open[i * 7]) cols.plans.push({ id: open[i * 7].id, date: day(offset) });
   });
 
   const WORK = ['Answered tickets', 'Checked the overnight jobs', 'Planning call', 'Wrote up notes', 'Fixed a printer', 'Reviewed changes'];

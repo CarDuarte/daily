@@ -114,16 +114,16 @@ jobs:
       - name: Pull the Vercel project settings
         run: vercel pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
 
-      # The deployment needs these at runtime; without them it shows a setup message instead of
-      # your data. vercel pull writes the target's variables to .vercel/.env.<target>.local, except
+      # The deployment needs these at runtime; without a database it shows a setup message instead
+      # of your data. vercel pull writes the target's variables to .vercel/.env.<target>.local, except
       # values marked Sensitive, which can't be read back, so a missing one is only a warning.
       - name: Check the app's environment variables
         run: |
           file=".vercel/.env.$TARGET.local"
           has() { grep -qE "^($1)=" "$file" 2>/dev/null; }
           has 'DATABASE_URL|POSTGRES_URL' || echo "::warning::No DATABASE_URL for the $TARGET environment. Connect a Postgres database in Vercel (Storage > Neon) for it, or check that the variable isn't marked Sensitive."
-          for name in APP_PASSWORD SESSION_SECRET; do
-            has "$name" || echo "::warning::$name isn't set for the $TARGET environment in Vercel (Settings > Environment Variables), or it is marked Sensitive and can't be checked from here."
+          for name in SETUP_CODE CRON_SECRET; do
+            has "$name" || echo "::notice::$name isn't set for the $TARGET environment in Vercel (Settings > Environment Variables), or it is marked Sensitive and can't be checked from here. SETUP_CODE is needed to create the first account, CRON_SECRET for the morning job."
           done
 
       - name: Build

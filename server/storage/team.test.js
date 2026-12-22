@@ -1,0 +1,236 @@
+// Postgres storage with several people: what is shared, what is personal, and what is hidden.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createInProcessPostgres } from '../in-process-postgres.js';
+import { createPostgresStorage } from './postgres.js';
+import { OWNER } from './records.js';
+
+const database = createInProcessPostgres();
+beforeAll(() => database.empty(), 30_000);
+afterAll(() => database.close());
+
+const today = () => '2026-11-03';
+
+const project = (id, members) => ({ c: 'projects', d: { id, name: id, ...(members ? { members } : {}) } });
+const task = (id, projectId = 'p', title = id) => ({ c: 'tasks', d: { id, projectId, title } });
+const change = (...put) => ({ put, del: [] });
+const remove = (...ids) => ({ put: [], del: ids.map((id) => ({ c: id.startsWith('p') ? 'projects' : 'tasks', id })) });
+const titlesOf = async (store) => (await store.state()).collections.tasks.map((t) => t.title).sort();
+
+describe('Postgres storage, shared by several people', () => {
+  /** A storage with three accounts and what each of them sees. */
+  async function team() {
+    const storage = createPostgresStorage(await database.empty(), { today });
+    for (const id of ['ana', 'ben', 'eva']) await storage.accounts.add({ id, login: id, name: id, role: 'member' });
+    return { storage, ana: storage.open('ana'), ben: storage.open('ben'), eva: storage.open('eva') };
+  }
+
+  it('shares projects, tasks and labels, and keeps everything else personal', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(
+      change(project('p'), task('shared'), { c: 'meta', d: { id: 'settings', people: [] } }, { c: 'meta', d: { id: 'timer', timer: 1 } },
+        { c: 'activities', d: { id: 'a1' } }, { c: 'dayNotes', d: { id: '2026-11-03', text: 'Private thought' } }, { c: 'plans', d: { id: 'shared', date: '2026-11-03' } }),
+    );
+    const seen = (await ben.state()).collections;
+    expect(seen.tasks).toHaveLength(1);
+    expect(seen.meta).toEqual([{ id: 'settings', people: [] }]);
+    expect([...seen.activities, ...seen.dayNotes, ...seen.plans]).toEqual([]);
+    // The same key in someone else's space is another record.
+    await ben.apply(change({ c: 'dayNotes', d: { id: '2026-11-03', text: 'Mine' } }));
+    expect((await ana.state()).collections.dayNotes).toEqual([{ id: '2026-11-03', text: 'Private thought' }]);
+  });
+
+  it('sends others only what changed since they last looked', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('p'), task('one'), task('two'), task('three')));
+    const { version } = await ben.state();
+    await ana.apply({ put: [task('one', 'p', 'One, edited')], del: [{ c: 'tasks', id: 'two' }] });
+    const next = await ben.state(version);
+    expect(next.collections).toBeUndefined();
+    expect(next.changes).toEqual({ put: [task('one', 'p', 'One, edited')], del: [{ c: 'tasks', id: 'two' }] });
+    expect(await ben.state(next.version)).toEqual({ version: next.version, collections: null });
+  });
+
+  it('tells a browser that someone else saved in between', async () => {
+    const { ana, ben } = await team();
+    const mine = (await ana.apply(change(project('p')))).version;
+    const other = await ben.apply(change(task('from ben')));
+    expect(other.base).not.toBe((await ben.state('0.0.0')).version);
+    const next = await ana.apply(change(task('from ana')));
+    expect(next.base).not.toBe(mine);
+    expect((await ana.state(mine)).changes.put.map((p) => p.d.id).sort()).toEqual(['from ana', 'from ben']);
+  });
+
+  it('hides a private project and everything in it from others', async () => {
+    const { ana, ben, eva } = await team();
+    await ana.apply(change(project('p', ['ana', 'eva']), task('secret'), { c: 'groups', d: { id: 'g', projectId: 'p' } }));
+    expect((await ben.state()).collections).toMatchObject({ projects: [], tasks: [], groups: [] });
+    expect((await eva.state()).collections.tasks).toHaveLength(1);
+    expect((await ben.state('0.0.0')).changes).toBeUndefined();
+  });
+
+  it('refuses changes to a private project by someone who can’t see it', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('p', ['ana']), task('secret'), project('open'), task('visible', 'open')));
+    await ben.apply(change(project('p', ['ana', 'ben']))); // letting himself in
+    await ben.apply(change(task('secret', 'open', 'Stolen'))); // moving a task out
+    await ben.apply(change(task('planted', 'p'))); // putting one in
+    await ben.apply(change(task('visible', 'p', 'Pushed in'))); // moving one in
+    await ben.apply(remove('p', 'secret'));
+    const { collections } = await ana.state();
+    expect(collections.projects.find((p) => p.id === 'p').members).toEqual(['ana']);
+    expect(collections.tasks.map((t) => [t.id, t.projectId, t.title]).sort()).toEqual([
+      ['secret', 'p', 'secret'],
+      ['visible', 'open', 'visible'],
+    ]);
+  });
+
+  it('shows and hides a project’s older records when sharing changes', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('p', ['ana']), task('old')));
+    const before = (await ben.state()).version;
+    expect((await ana.apply(change(project('p')))).base).toBeNull();
+    const shared = await ben.state(before);
+    expect(shared.collections.tasks).toHaveLength(1);
+    await ana.apply(change(project('p', ['ana'])));
+    expect((await ben.state(shared.version)).collections.tasks).toEqual([]);
+  });
+
+  it('deletes everything in a deleted project, and brings it back on undo', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('p', ['ana', 'ben']), task('known')));
+    await ben.apply(change(task('added meanwhile')));
+    await ana.apply(remove('p', 'known'));
+    expect((await ben.state()).collections.tasks).toEqual([]);
+    // An edit made offline doesn't bring a task back into a project that is gone...
+    await ben.apply(change(task('added meanwhile', 'p', 'late edit')));
+    expect((await ben.state()).collections.tasks).toEqual([]);
+    // ...but undoing the deletion does bring back the project and its task.
+    await ana.apply(change(project('p', ['ana', 'ben']), task('known')));
+    expect(await titlesOf(ben)).toEqual(['known']);
+  });
+
+  it('delivers notifications once, only to accounts that may see the project', async () => {
+    const { ana, ben, eva } = await team();
+    await ana.apply(change(project('p', ['ana', 'ben'])));
+    const { version } = await ben.state();
+    const notice = (to) => ({ to, d: { id: 'n1', text: 'Assigned to you', projectId: 'p', from: 'someone else', read: true } });
+    const sent = await ana.apply({ put: [], del: [], notify: [notice('ben'), notice('eva'), notice('nobody')] });
+    expect(sent.notified).toEqual(['ben']);
+    expect((await ben.state(version)).changes.put).toEqual([{ c: 'inbox', d: { id: 'n1', text: 'Assigned to you', projectId: 'p', from: 'ana', read: false } }]);
+    expect((await eva.state()).collections.inbox).toEqual([]);
+
+    // Reading it sticks, even when the same change is delivered again.
+    await ben.apply(change({ c: 'inbox', d: { id: 'n1', text: 'Assigned to you', read: true } }));
+    expect((await ana.apply({ put: [], del: [], notify: [notice('ben')] })).notified).toEqual([]);
+    expect(await ben.unread()).toEqual([]);
+  });
+
+  it('leaves private projects of others out of backups and imports', async () => {
+    const { ana, ben } = await team();
+    await ben.apply(change(project('bens', ['ben']), task('b1', 'bens')));
+    await ana.apply(change(project('p'), task('a1')));
+    const id = await ana.backup();
+    expect((await ana.readBackup(id)).projects.map((p) => p.id)).toEqual(['p']);
+    await expect(ben.readBackup(id)).rejects.toMatchObject({ status: 404 });
+
+    await ana.replace({ projects: [{ id: 'new', members: ['account of another install'] }], tasks: [] });
+    expect((await ben.state()).collections.projects.map((p) => p.id)).toEqual(['bens']);
+    expect((await ana.state()).collections.projects).toEqual([{ id: 'new', members: ['ana'] }]);
+  });
+
+  it('erases a person’s own things and private projects, but not shared ones', async () => {
+    const { storage, ana, ben } = await team();
+    await ben.apply(change(project('p'), task('shared'), project('bens', ['ben']), task('b1', 'bens'), { c: 'activities', d: { id: 'x' } }));
+    await storage.erase('ben');
+    expect((await ana.state()).collections.tasks.map((t) => t.id)).toEqual(['shared']);
+    const left = (await ben.state()).collections;
+    expect([left.projects.length, left.activities.length]).toEqual([1, 0]);
+    await expect(storage.erase(OWNER)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('applies a batch completely or not at all', async () => {
+    const { ana } = await team();
+    const { version } = await ana.apply(change(task('keep')));
+    // A record without an id violates the table's NOT NULL key, so the delete must roll back too.
+    await expect(ana.apply({ del: [{ c: 'tasks', id: 'keep' }], put: [{ c: 'tasks', d: { title: 'no id' } }] })).rejects.toThrow();
+    expect(await titlesOf(ana)).toEqual(['keep']);
+    expect((await ana.state()).version).toBe(version);
+  });
+
+  it('sends everything again once deletions older than a browser’s version were tidied up', async () => {
+    const { storage, ana } = await team();
+    const { version } = await ana.apply(change(task('a'), task('b')));
+    await ana.apply(remove('a'));
+    await database.query(`update daily_data set updated_at = now() - interval '61 days' where data is null`);
+    await storage.tidy();
+    const late = await ana.state(version);
+    expect(late.changes).toBeUndefined();
+    expect(late.collections.tasks.map((t) => t.id)).toEqual(['b']);
+  });
+});
+
+describe('accounts', () => {
+  const open = async () => createPostgresStorage(await database.empty(), { today });
+  const person = (id, extra = {}) => ({ id, login: `${id}@example.com`, name: id, role: 'member', password: 'hash', ...extra });
+  const later = () => new Date(Date.now() + 60_000).toISOString();
+
+  it('adds one owner only, and refuses a login that is taken', async () => {
+    const { accounts } = await open();
+    expect(await accounts.count()).toBe(0);
+    const results = await Promise.all([accounts.addOwner(person('x', { role: 'admin' })), accounts.addOwner(person('y', { role: 'admin' }))]);
+    expect(results.sort()).toEqual([false, true]);
+    expect((await accounts.list()).map((a) => a.id)).toEqual([OWNER]);
+    expect(await accounts.add(person('ben'))).toBe(true);
+    expect(await accounts.add(person('ben2', { login: 'ben@example.com' }))).toBe(false);
+    expect(await accounts.update(OWNER, { login: 'ben@example.com' })).toBe(false);
+    expect(await accounts.update('ben', { name: 'Ben B.', seenAt: later() })).toBe(true);
+    expect(await accounts.byId('ben')).toMatchObject({ name: 'Ben B.', disabled: false });
+  });
+
+  it('knows people by session until it ends, or the account is turned off or removed', async () => {
+    const { accounts } = await open();
+    await accounts.add(person('ben'));
+    for (const id of ['s1', 's2', 's3']) await accounts.addSession({ id, userId: 'ben', expires: later() });
+    await accounts.addSession({ id: 'old', userId: 'ben', expires: new Date(Date.now() - 1000).toISOString() });
+    expect((await accounts.bySession('s1')).account.id).toBe('ben');
+    expect(await accounts.bySession('old')).toBeNull();
+    await accounts.removeSessionsOf('ben', 's1');
+    expect(await accounts.bySession('s2')).toBeNull();
+    await accounts.update('ben', { disabled: true });
+    expect(await accounts.bySession('s1')).toBeNull();
+    await accounts.update('ben', { disabled: false });
+    expect(await accounts.bySession('s1')).not.toBeNull();
+    await accounts.remove('ben');
+    expect(await accounts.bySession('s1')).toBeNull();
+  });
+
+  it('finds an invited account by its link while it is valid', async () => {
+    const { accounts } = await open();
+    await accounts.add(person('new', { password: null, link: 'abc', linkExpires: later() }));
+    expect((await accounts.byLink('abc')).id).toBe('new');
+    await accounts.update('new', { linkExpires: new Date(Date.now() - 1000).toISOString() });
+    expect(await accounts.byLink('abc')).toBeNull();
+  });
+
+  it('counts sign-in attempts per source and in total, for the current time slot', async () => {
+    const storage = await open();
+    expect(await storage.countLogin('x', 1)).toEqual({ source: 1, total: 1 });
+    expect(await storage.countLogin('x', 1)).toEqual({ source: 2, total: 2 });
+    expect(await storage.countLogin('y', 1)).toEqual({ source: 1, total: 3 });
+    await storage.clearLogins('x');
+    expect(await storage.countLogin('x', 1)).toEqual({ source: 1, total: 4 });
+    expect(await storage.countLogin('x', 2)).toEqual({ source: 1, total: 1 });
+  });
+
+  it('remembers server settings and push subscriptions', async () => {
+    const storage = await open();
+    expect(await storage.config('keys', () => ({ made: 1 }))).toEqual({ made: 1 });
+    expect(await storage.config('keys', () => ({ made: 2 }))).toEqual({ made: 1 });
+    await storage.accounts.add(person('ben'));
+    await storage.push.add('ben', 'https://push.example/1');
+    await storage.push.add('ben', 'https://push.example/2');
+    expect((await storage.push.of(['ben', 'other'])).sort()).toEqual(['https://push.example/1', 'https://push.example/2']);
+    await storage.push.remove(['https://push.example/1']);
+    expect(await storage.push.of(['ben'])).toEqual(['https://push.example/2']);
+  });
+});

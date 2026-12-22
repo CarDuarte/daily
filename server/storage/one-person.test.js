@@ -1,0 +1,119 @@
+// Postgres runs on PGlite, a real Postgres compiled to WebAssembly, so the SQL used on Vercel is
+// tested without a database server. What both kinds of storage do for one person must be the
+// same, so those tests run against each.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createInProcessPostgres } from '../in-process-postgres.js';
+import { createFileStorage } from './file.js';
+import { createPostgresStorage } from './postgres.js';
+import { OWNER } from './records.js';
+
+const cleanups = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()();
+});
+
+const database = createInProcessPostgres();
+beforeAll(() => database.empty(), 30_000);
+afterAll(() => database.close());
+
+const clock = { day: '2026-11-03' };
+const today = () => clock.day;
+beforeEach(() => {
+  clock.day = '2026-11-03';
+});
+
+const STORAGES = {
+  file: async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daily-store-'));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    return createFileStorage(dir, { today });
+  },
+  postgres: async () => createPostgresStorage(await database.empty(), { today }),
+};
+
+const project = (id, members) => ({ c: 'projects', d: { id, name: id, ...(members ? { members } : {}) } });
+const task = (id, projectId = 'p', title = id) => ({ c: 'tasks', d: { id, projectId, title } });
+const change = (...put) => ({ put, del: [] });
+const remove = (...ids) => ({ put: [], del: ids.map((id) => ({ c: id.startsWith('p') ? 'projects' : 'tasks', id })) });
+const titlesOf = async (store) => (await store.state()).collections.tasks.map((t) => t.title).sort();
+
+describe.each(Object.keys(STORAGES))('%s storage, for one person', (kind) => {
+  const open = async () => (await STORAGES[kind]()).open(OWNER);
+
+  it('starts empty, then upserts, deletes and lists records', async () => {
+    const store = await open();
+    expect((await store.state()).collections.tasks).toEqual([]);
+    await store.apply(change(task('a', 'p', 'One'), task('b', 'p', 'Two'), { c: 'activities', d: { id: 'a', title: 'Same id' } }));
+    await store.apply({ put: [task('a', 'p', 'One, renamed')], del: [{ c: 'tasks', id: 'b' }] });
+    const { collections } = await store.state();
+    expect(collections.tasks).toEqual([{ id: 'a', projectId: 'p', title: 'One, renamed' }]);
+    expect(collections.activities).toEqual([{ id: 'a', title: 'Same id' }]);
+    expect(collections.meta).toEqual([]);
+  });
+
+  it('gives every change a new version, and nothing to those who have the latest', async () => {
+    const store = await open();
+    const start = (await store.state()).version;
+    const first = await store.apply(change(task('a')));
+    expect(first.base).toBe(start);
+    const second = await store.apply(remove('a'));
+    expect(second.base).toBe(first.version);
+    expect(await store.state(second.version)).toEqual({ version: second.version, collections: null });
+    expect((await store.state(first.version)).version).toBe(second.version);
+  });
+
+  it('keeps a copy of how things were before each day’s first change', async () => {
+    const store = await open();
+    await store.apply(change(task('monday')));
+    clock.day = '2026-11-04';
+    await store.apply(change(task('tuesday')));
+    await store.apply(change(task('later')));
+    const daily = (await store.backups()).filter((b) => b.kind === 'daily');
+    expect(daily[0].counts.tasks).toBe(1);
+    expect((await store.readBackup(daily[0].id)).tasks).toEqual([{ id: 'monday', projectId: 'p', title: 'monday' }]);
+  });
+
+  it('keeps the last 14 daily copies', async () => {
+    const store = await open();
+    for (let day = 1; day <= 20; day++) {
+      clock.day = `2026-11-${String(day).padStart(2, '0')}`;
+      await store.apply(change(task(`day${day}`)));
+    }
+    const daily = (await store.backups()).filter((b) => b.kind === 'daily');
+    expect(daily).toHaveLength(14);
+    expect(Math.max(...daily.map((b) => b.counts.tasks))).toBe(19);
+  });
+
+  it('keeps a copy before an import, and can go back to it and forward again', async () => {
+    const store = await open();
+    const settings = { c: 'meta', d: { id: 'settings', statuses: [] } };
+    await store.apply(change(project('p'), task('mine'), settings, { c: 'meta', d: { id: 'timer', timer: null } }));
+    await store.replace({ projects: [{ id: 'q' }], tasks: [{ id: 'imported', projectId: 'q', title: 'imported' }] });
+    expect(await titlesOf(store)).toEqual(['imported']);
+
+    const beforeImport = (await store.backups()).find((b) => b.kind === 'before-import');
+    const { version } = await store.restore(beforeImport.id);
+    expect(await titlesOf(store)).toEqual(['mine']);
+    expect((await store.state()).collections.meta.map((m) => m.id).sort()).toEqual(['settings', 'timer']);
+    expect((await store.state(version)).collections).toBeNull();
+
+    const beforeRestore = (await store.backups()).find((b) => b.kind === 'before-restore');
+    await store.restore(beforeRestore.id);
+    expect(await titlesOf(store)).toEqual(['imported']);
+  });
+
+  it('makes a backup on request, and refuses to restore one that doesn’t exist', async () => {
+    const store = await open();
+    await store.apply(change(task('a')));
+    const id = await store.backup();
+    expect((await store.backups()).find((b) => b.id === id)).toMatchObject({ kind: 'manual', counts: { tasks: 1 } });
+    for (const missing of ['nope', '../db.json', '..\\db.json']) {
+      await expect(store.restore(missing)).rejects.toMatchObject({ status: 404 });
+      await expect(store.readBackup(missing)).rejects.toMatchObject({ status: 404 });
+    }
+    expect(await titlesOf(store)).toEqual(['a']);
+  });
+});

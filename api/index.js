@@ -1,7 +1,16 @@
 // Vercel serverless function. vercel.json rewrites every /api/* request here, and the
 // request keeps its original path, so the same Express routes serve it.
 import { createApp } from '../server/app.js';
-import { createAuthFromEnv } from '../server/auth.js';
-import { createStoreFromEnv } from '../server/storage/index.js';
+import { createStorageFromEnv } from '../server/storage/index.js';
 
-export default createApp({ store: createStoreFromEnv({ dataDir: null }), auth: createAuthFromEnv() });
+const { SETUP_CODE = '', CRON_SECRET = '', VERCEL_PROJECT_PRODUCTION_URL = 'vercel.com' } = process.env;
+
+export default createApp({
+  storage: createStorageFromEnv({ dataDir: null }),
+  setupCode: SETUP_CODE,
+  cronSecret: CRON_SECRET,
+  publicDeployment: true,
+  contact: `https://${VERCEL_PROJECT_PRODUCTION_URL}`,
+  // Bundled from src/lib by "npm run build", because Vercel can't run its TypeScript here.
+  loadRules: () => import('../server/generated/morning.js'),
+});

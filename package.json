@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "node --watch-path=server server/index.js",
     "demo": "node --watch-path=server server/index.js --demo",
-    "build": "tsc -p tsconfig.json && vite build",
+    "demo:team": "node --watch-path=server server/index.js --demo --team",
+    "build": "tsc -p tsconfig.json && vite build && vite build --ssr src/lib/morning.ts --outDir server/generated",
     "start": "node server/index.js --prod",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
@@ -28,7 +29,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.1",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
+    "vite": "^8.4.5",
     "vitest": "^5.1.0"
   }
 }

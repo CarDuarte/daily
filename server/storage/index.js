@@ -1,27 +1,30 @@
-import { createFileStore } from './file.js';
+import { createFileStorage } from './file.js';
 import { neonDatabase } from './neon.js';
-import { createPostgresStore } from './postgres.js';
+import { createPostgresStorage } from './postgres.js';
 import { HttpError } from './records.js';
 
 /**
- * Picks where data lives: Postgres when DATABASE_URL (or POSTGRES_URL) is set, otherwise a
- * JSON file in dataDir. On Vercel there is no lasting disk, so a missing database is an error.
+ * Picks where data lives: Postgres, with an account for each person, when DATABASE_URL (or
+ * POSTGRES_URL) is set; otherwise a JSON file in dataDir, for one person on their own computer.
+ * On Vercel there is no lasting disk, so a missing database is an error.
  */
-export function createStoreFromEnv({ dataDir, env = process.env }) {
+export function createStorageFromEnv({ dataDir, env = process.env }) {
   const url = env.DATABASE_URL || env.POSTGRES_URL;
-  if (url) return createPostgresStore(neonDatabase(url));
+  if (url) return createPostgresStorage(neonDatabase(url));
   if (env.VERCEL || !dataDir) {
-    return unavailableStore(
+    return unavailableStorage(
       'No database is connected. In Vercel, add a Postgres database (for example Neon, under Storage) ' +
         'so DATABASE_URL is set, then deploy again.',
     );
   }
-  return createFileStore(dataDir);
+  return createFileStorage(dataDir);
 }
 
-function unavailableStore(message) {
+/** Answers everything with the reason there is no storage. */
+function unavailableStorage(message) {
   const fail = async () => {
     throw new HttpError(503, message);
   };
-  return { kind: 'none', location: null, all: fail, apply: fail, replace: fail };
+  const failing = new Proxy({}, { get: () => fail });
+  return { kind: 'none', accounts: failing, open: () => failing, countLogin: fail, clearLogins: fail };
 }

@@ -1,21 +1,43 @@
-// The server stores plain records grouped in collections. All app logic (ids, ordering,
-// cascades) lives in the client; the server validates shapes and persists them.
+// The server stores plain records grouped in collections. App logic (ids, ordering, cascades)
+// lives in the client; the server checks shapes and access, and keeps them.
 
 export const COLLECTIONS = [
   'meta',
   'projects',
   'groups',
   'tasks',
+  'automations',
   'activities',
   'routines',
   'routineChecks',
   'dayNotes',
+  'plans',
+  'inbox',
 ];
+
+/** Id of the first account. It is also whose data you see on your own computer, without sign-in. */
+export const OWNER = 'owner';
+
+/** The space that holds what everyone shares; each person also has a space named after their id. */
+export const TEAM = 'team';
+
+const SHARED = ['projects', 'groups', 'tasks', 'automations'];
+
+/** Projects, tasks and labels are shared; time, routines, notes, plans and notifications are personal. */
+export const isShared = (c, id) => SHARED.includes(c) || (c === 'meta' && id === 'settings');
+
+/** The project that decides who may see a record, or null when everyone may. */
+export function projectOf(c, d) {
+  if (c === 'projects') return d.id;
+  return SHARED.includes(c) && typeof d.projectId === 'string' ? d.projectId : null;
+}
 
 const ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 const MAX_CHANGES = 20_000;
 const MAX_RECORDS = 200_000;
 const MAX_RECORD_CHARS = 256 * 1024;
+const MAX_NOTICES = 1000;
+const MAX_NOTICE_CHARS = 2000;
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -29,6 +51,15 @@ export function emptyCollections() {
   return Object.fromEntries(COLLECTIONS.map((c) => [c, []]));
 }
 
+export function countRecords(collections) {
+  return Object.fromEntries(COLLECTIONS.map((c) => [c, collections[c]?.length ?? 0]));
+}
+
+/** The current time in a form that works in file names and ids: 2026-11-03T10-15-30-123Z. */
+export function stamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
 function checkCollection(c) {
   if (!COLLECTIONS.includes(c)) throw new HttpError(400, `Unknown collection "${c}"`);
 }
@@ -37,18 +68,20 @@ function checkId(id) {
   if (typeof id !== 'string' || !ID_RE.test(id)) throw new HttpError(400, `Invalid id "${String(id).slice(0, 40)}"`);
 }
 
-function checkRecord(d) {
+function checkRecord(d, maxChars = MAX_RECORD_CHARS) {
   if (!d || typeof d !== 'object' || Array.isArray(d)) throw new HttpError(400, 'Each record must be an object');
   checkId(d.id);
-  if (JSON.stringify(d).length > MAX_RECORD_CHARS) throw new HttpError(413, `Record "${d.id}" is too large`);
+  if (JSON.stringify(d).length > maxChars) throw new HttpError(413, `Record "${d.id}" is too large`);
 }
 
-/** Validates a batch: { put: [{ c, d }], del: [{ c, id }] }. Later entries for the same key win. */
+/**
+ * Validates a batch: { put: [{ c, d }], del: [{ c, id }], notify: [{ to, d }] }. Later entries for
+ * the same key win. `notify` leaves a notification for someone else.
+ */
 export function parseChanges(body) {
-  const put = body?.put ?? [];
-  const del = body?.del ?? [];
-  if (!Array.isArray(put) || !Array.isArray(del)) throw new HttpError(400, '"put" and "del" must be arrays');
-  if (put.length + del.length > MAX_CHANGES) throw new HttpError(413, 'Too many changes in one request');
+  const { put = [], del = [], notify = [] } = body ?? {};
+  if (![put, del, notify].every(Array.isArray)) throw new HttpError(400, '"put", "del" and "notify" must be arrays');
+  if (put.length + del.length > MAX_CHANGES || notify.length > MAX_NOTICES) throw new HttpError(413, 'Too many changes in one request');
   const puts = new Map();
   for (const p of put) {
     checkCollection(p?.c);
@@ -61,7 +94,13 @@ export function parseChanges(body) {
     checkId(x.id);
     dels.set(`${x.c}/${x.id}`, { c: x.c, id: x.id });
   }
-  return { put: [...puts.values()], del: [...dels.values()] };
+  const notices = new Map();
+  for (const n of notify) {
+    checkId(n?.to);
+    checkRecord(n.d, MAX_NOTICE_CHARS);
+    notices.set(`${n.to}/${n.d.id}`, { to: n.to, d: n.d });
+  }
+  return { put: [...puts.values()], del: [...dels.values()], notify: [...notices.values()] };
 }
 
 /** Validates a full replacement: { [collection]: record[] }. Unknown collections are ignored. */

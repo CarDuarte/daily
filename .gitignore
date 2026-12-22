@@ -1,8 +1,10 @@
 node_modules/
 dist/
+# Made by "npm run build" for the Vercel function
+server/generated/
 # Your personal tracker data and its backups
 data/
-# Local secrets (DATABASE_URL, APP_PASSWORD, SESSION_SECRET); see .env.example
+# Local secrets (DATABASE_URL, SETUP_CODE, CRON_SECRET); see .env.example
 .env
 .env.*
 !.env.example

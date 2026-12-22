@@ -1,6 +1,7 @@
 // Local server: the API plus the web app (Vite with hot reload in development, the built
 // files with --prod). On Vercel, api/index.js serves the API and Vercel serves the files.
-// With --demo it uses made-up data in a temporary folder and never opens your own.
+// With --demo it uses made-up data in a temporary folder and never opens your own; --demo --team
+// has three people who sign in and share projects.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -9,10 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApp } from './app.js';
-import { createAuthFromEnv } from './auth.js';
-import { demoCollections } from './demo.js';
-import { createFileStore } from './storage/file.js';
-import { createStoreFromEnv } from './storage/index.js';
+import { createDemoStorage, createTeamDemoStorage } from './demo.js';
+import { createStorageFromEnv } from './storage/index.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Optional local settings (see .env.example). Variables already set in the shell win.
@@ -21,20 +20,38 @@ const args = process.argv.slice(2);
 const production = args.includes('--prod');
 const openOnStart = args.includes('--open');
 const demo = args.includes('--demo');
-const port = Number(process.env.PORT) || (demo ? 4410 : 4400);
+const team = demo && args.includes('--team');
+const port = Number(process.env.PORT) || (team ? 4411 : demo ? 4410 : 4400);
 const host = process.env.HOST || '127.0.0.1';
 const loopbackOnly = ['127.0.0.1', 'localhost', '::1'].includes(host);
 const url = `http://localhost:${port}`;
 
-const store = demo
-  ? await createDemoStore(path.join(os.tmpdir(), 'daily-demo'))
-  : createStoreFromEnv({ dataDir: process.env.DAILY_DATA_DIR || path.join(root, 'data') });
-const auth = createAuthFromEnv();
+const storage = team
+  ? await createTeamDemoStorage()
+  : demo
+    ? await createDemoStorage(path.join(os.tmpdir(), `daily-demo-${port}`))
+    : createStorageFromEnv({ dataDir: process.env.DAILY_DATA_DIR || path.join(root, 'data') });
+
+if (!loopbackOnly && !storage.accounts) {
+  console.error(`HOST=${host} would open your data to the whole network without a password.`);
+  console.error('Signing in needs a Postgres database: set DATABASE_URL, or remove HOST to use Daily on this computer only.');
+  process.exit(1);
+}
+
+let vite = null;
 
 const app = express();
 app.disable('x-powered-by');
 if (loopbackOnly) app.use(localhostOnly);
-app.use(createApp({ store, auth }));
+app.use(
+  createApp({
+    storage,
+    setupCode: process.env.SETUP_CODE,
+    cronSecret: process.env.CRON_SECRET,
+    contact: 'https://vercel.com',
+    loadRules: () => (vite ? vite.ssrLoadModule('/src/lib/morning.ts') : import('./generated/morning.js')),
+  }),
+);
 
 const server = http.createServer(app);
 
@@ -48,7 +65,7 @@ if (production) {
   app.use(express.static(dist, { cacheControl: false }));
 } else {
   const { createServer } = await import('vite');
-  const vite = await createServer({ root, appType: 'spa', server: { middlewareMode: true, hmr: { server } } });
+  vite = await createServer({ root, appType: 'spa', server: { middlewareMode: true, ws: { server } } });
   app.use(vite.middlewares);
 }
 
@@ -63,19 +80,10 @@ server.on('error', (err) => {
 
 server.listen(port, host, () => {
   console.log(`Daily is running at ${url}${production ? '' : ' (development)'}`);
-  console.log(`Data: ${store.location ?? 'not configured'}`);
-  if (auth.required) console.log('Sign-in: on (APP_PASSWORD is set)');
-  else if (!loopbackOnly) console.warn(`Warning: listening on ${host} without APP_PASSWORD; anyone on your network can open it.`);
+  console.log(`Data: ${team ? 'made up, in memory' : storage.accounts ? 'Postgres' : storage.open().location}`);
+  if (team) console.log(`Sign in as ${storage.demoLogins.join(', ')} with the password "${storage.demoPassword}"`);
   if (openOnStart) openBrowser(url);
 });
-
-// Starts over with fresh demo data each time.
-async function createDemoStore(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
-  const demoStore = createFileStore(dir);
-  await demoStore.replace(demoCollections());
-  return demoStore;
-}
 
 // Sends the same headers Vercel would (security policy, asset caching), read from vercel.json.
 function vercelHeaders(configFile) {

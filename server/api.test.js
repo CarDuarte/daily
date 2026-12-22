@@ -1,16 +1,14 @@
-import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
-import { createAuth } from './auth.js';
-import { createFileStore } from './storage/file.js';
-import { createStoreFromEnv } from './storage/index.js';
+import { createFileStorage } from './storage/file.js';
+import { createStorageFromEnv } from './storage/index.js';
+import { serve } from './test-client.js';
 
-const PASSWORD = 'correct horse battery staple';
 const cleanups = [];
-
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()();
   vi.unstubAllEnvs();
@@ -22,155 +20,106 @@ function tempDir() {
   return dir;
 }
 
-/** Starts an app on a free port and returns a small client that keeps its session cookie. */
-async function serve(app) {
-  const server = app.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  cleanups.push(() => new Promise((resolve) => server.close(resolve)));
-  const base = `http://127.0.0.1:${server.address().port}/api`;
-  let cookie = '';
-  return {
-    get cookie() {
-      return cookie;
-    },
-    set cookie(value) {
-      cookie = value;
-    },
-    async call(method, url, body, headers = {}) {
-      const res = await fetch(base + url, {
-        method,
-        headers: {
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          ...(cookie ? { Cookie: cookie } : {}),
-          ...headers,
-        },
-        body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-      });
-      const setCookie = res.headers.get('set-cookie');
-      if (setCookie) cookie = setCookie.split(';')[0];
-      return { status: res.status, body: await res.json().catch(() => null), setCookie };
-    },
-  };
+async function open(dir = tempDir()) {
+  const server = await serve(createApp({ storage: createFileStorage(dir) }));
+  cleanups.push(server.close);
+  return server.client();
 }
 
-const localAuth = () => createAuth({ password: '', secret: '', publicDeployment: false });
-const publicAuth = (overrides = {}) =>
-  createAuth({ password: PASSWORD, secret: 's'.repeat(40), publicDeployment: true, failureDelayMs: 0, ...overrides });
-
-describe('API with local file storage', () => {
-  it('stores, returns and deletes records, and keeps them on disk', async () => {
+describe('API on your own computer, with file storage', () => {
+  it('needs no sign-in, and stores, returns and deletes records', async () => {
     const dir = tempDir();
-    const client = await serve(createApp({ store: createFileStore(dir), auth: localAuth() }));
-
-    expect((await client.call('GET', '/session')).body).toEqual({ authRequired: false, authenticated: true, configError: null });
-
-    const batch = {
-      put: [
-        { c: 'tasks', d: { id: 't1', title: 'Write tests' } },
-        { c: 'meta', d: { id: 'settings', weekStartsOn: 1 } },
-      ],
-      del: [],
-    };
-    expect((await client.call('POST', '/batch', batch)).status).toBe(200);
-    let state = (await client.call('GET', '/state')).body;
+    const client = await open(dir);
+    expect((await client.get('/session')).body).toEqual({
+      accounts: false,
+      user: { id: 'owner', name: '', login: '', role: 'admin' },
+      setup: null,
+      configError: null,
+    });
+    const put = [
+      { c: 'tasks', d: { id: 't1', title: 'Write tests' } },
+      { c: 'meta', d: { id: 'settings', weekStartsOn: 1 } },
+    ];
+    expect((await client.post('/batch', { put, del: [] })).status).toBe(200);
+    let state = (await client.get('/state')).body;
     expect(state.collections.tasks).toEqual([{ id: 't1', title: 'Write tests' }]);
     expect(state.storage.kind).toBe('file');
 
-    await client.call('POST', '/batch', { del: [{ c: 'tasks', id: 't1' }] });
-    state = (await client.call('GET', '/state')).body;
+    await client.post('/batch', { del: [{ c: 'tasks', id: 't1' }] });
+    state = (await client.get('/state')).body;
     expect(state.collections.tasks).toEqual([]);
 
-    const reopened = await createFileStore(dir).all();
-    expect(reopened.meta).toEqual([{ id: 'settings', weekStartsOn: 1 }]);
+    const reopened = await createFileStorage(dir).open().state();
+    expect(reopened.collections.meta).toEqual([{ id: 'settings', weekStartsOn: 1 }]);
   });
 
-  it('rejects unknown collections, bad ids and non-JSON writes', async () => {
-    const client = await serve(createApp({ store: createFileStore(tempDir()), auth: localAuth() }));
-    expect((await client.call('POST', '/batch', { put: [{ c: 'secrets', d: { id: 'x' } }] })).status).toBe(400);
-    expect((await client.call('POST', '/batch', { put: [{ c: 'tasks', d: { id: '../etc/passwd' } }] })).status).toBe(400);
-    expect((await client.call('POST', '/batch', { put: 'not a list' })).status).toBe(400);
-    expect((await client.call('POST', '/batch', '{"put":[]}', { 'Content-Type': 'text/plain' })).status).toBe(415);
-    expect((await client.call('POST', '/batch', '{not json')).status).toBe(400);
+  it('answers "unchanged" to a browser that is up to date, and compresses what it does send', async () => {
+    const client = await open();
+    const notes = 'the same words again and again '.repeat(400);
+    const saved = (await client.post('/batch', { put: [{ c: 'tasks', d: { id: 't1', notes } }] })).body;
+    expect(saved).toEqual({ ok: true, base: expect.any(String), version: expect.any(String) });
+    expect((await client.get(`/state?since=${saved.version}`)).body).toEqual({ unchanged: true, version: saved.version });
+    const behind = await client.get(`/state?since=${saved.base}`);
+    expect(behind.headers.get('content-encoding')).toBe('gzip');
+    expect(behind.body.collections.tasks[0].notes).toBe(notes);
   });
 
-  it('replaces everything on import and keeps a backup of what was there', async () => {
-    const dir = tempDir();
-    const client = await serve(createApp({ store: createFileStore(dir), auth: localAuth() }));
-    await client.call('POST', '/batch', { put: [{ c: 'projects', d: { id: 'p1', name: 'Old' } }] });
-    await client.call('POST', '/import', { collections: { projects: [{ id: 'p2', name: 'New' }] } });
-    expect((await client.call('GET', '/state')).body.collections.projects).toEqual([{ id: 'p2', name: 'New' }]);
-    expect(fs.readdirSync(path.join(dir, 'backups')).some((f) => f.startsWith('before-import-'))).toBe(true);
-  });
-});
-
-describe('sign-in', () => {
-  it('serves no data until the right password is given', async () => {
-    const client = await serve(createApp({ store: createFileStore(tempDir()), auth: publicAuth() }));
-    expect((await client.call('GET', '/session')).body).toMatchObject({ authRequired: true, authenticated: false });
-    expect((await client.call('GET', '/state')).status).toBe(401);
-    expect((await client.call('POST', '/batch', { put: [] })).status).toBe(401);
-    expect((await client.call('POST', '/login', { password: 'wrong password' })).status).toBe(401);
-
-    const ok = await client.call('POST', '/login', { password: PASSWORD });
-    expect(ok.status).toBe(200);
-    expect(ok.setCookie).toMatch(/HttpOnly/);
-    expect(ok.setCookie).toMatch(/Secure/);
-    expect(ok.setCookie).toMatch(/SameSite=Lax/);
-    expect((await client.call('GET', '/state')).status).toBe(200);
-
-    await client.call('POST', '/logout', {});
-    expect((await client.call('GET', '/state')).status).toBe(401);
+  it('accepts a compressed import larger than an ordinary request may be', async () => {
+    const client = await open();
+    const tasks = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, notes: 'x'.repeat(100_000) }));
+    const res = await client.post('/import', gzipSync(JSON.stringify({ collections: { tasks } })), {
+      'Content-Type': 'application/json',
+      'Content-Encoding': 'gzip',
+    });
+    expect(res.status).toBe(200);
+    expect((await client.get('/state')).body.collections.tasks).toHaveLength(60);
   });
 
-  it('rejects a forged session cookie', async () => {
-    const client = await serve(createApp({ store: createFileStore(tempDir()), auth: publicAuth() }));
-    await client.call('POST', '/login', { password: PASSWORD });
-    const [name, value] = client.cookie.split('=');
-    const signature = value.split('.')[1];
-    const forged = Buffer.from(JSON.stringify({ v: 1, iat: 0, exp: 4102444800 })).toString('base64url');
-    client.cookie = `${name}=${forged}.${signature}`;
-    expect((await client.call('GET', '/state')).status).toBe(401);
+  it('lists, downloads and restores backups', async () => {
+    const client = await open();
+    await client.post('/batch', { put: [{ c: 'projects', d: { id: 'p1', name: 'Old' } }] });
+    await client.post('/import', { collections: { projects: [{ id: 'p2', name: 'New' }] } });
+    const { backups } = (await client.get('/backups')).body;
+    const before = backups.find((b) => b.kind === 'before-import');
+    expect((await client.get(`/backups/${before.id}`)).body.collections.projects).toEqual([{ id: 'p1', name: 'Old' }]);
+    expect((await client.post(`/backups/${before.id}/restore`)).status).toBe(200);
+    expect((await client.get('/state')).body.collections.projects).toEqual([{ id: 'p1', name: 'Old' }]);
+    expect((await client.get(`/backups/${encodeURIComponent('../db.json')}`)).status).toBe(404);
   });
 
-  it('signs every device out when the password changes', async () => {
-    const store = createFileStore(tempDir());
-    const before = await serve(createApp({ store, auth: publicAuth() }));
-    await before.call('POST', '/login', { password: PASSWORD });
-    const after = await serve(createApp({ store, auth: publicAuth({ password: 'a different long password' }) }));
-    after.cookie = before.cookie;
-    expect((await after.call('GET', '/state')).status).toBe(401);
+  it('rejects unknown collections, bad ids and anything that isn’t JSON', async () => {
+    const client = await open();
+    expect((await client.post('/batch', { put: [{ c: 'secrets', d: { id: 'x' } }] })).status).toBe(400);
+    expect((await client.post('/batch', { put: [{ c: 'tasks', d: { id: '../etc/passwd' } }] })).status).toBe(400);
+    expect((await client.post('/batch', { put: 'not a list' })).status).toBe(400);
+    expect((await client.post('/batch', { notify: [{ to: 'x' }] })).status).toBe(400);
+    expect((await client.post('/batch', '{"put":[]}', { 'Content-Type': 'text/plain' })).status).toBe(415);
+    expect((await client.post('/batch', '{not json')).status).toBe(400);
   });
 
-  it('fails closed when a public deployment is missing its settings', async () => {
-    const cases = [
-      [{ password: '' }, /APP_PASSWORD/],
-      [{ password: 'too short' }, /at least 12/],
-      [{ secret: 'short' }, /SESSION_SECRET/],
-    ];
-    for (const [overrides, message] of cases) {
-      const client = await serve(createApp({ store: createFileStore(tempDir()), auth: publicAuth(overrides) }));
-      expect((await client.call('GET', '/session')).body.configError).toMatch(message);
-      expect((await client.call('GET', '/state')).status).toBe(503);
-      expect((await client.call('POST', '/login', { password: PASSWORD })).status).toBe(503);
-    }
+  it('has no accounts, push or daily job to offer', async () => {
+    const client = await open();
+    for (const url of ['/accounts', '/push', '/unread']) expect((await client.get(url)).status).toBe(404);
+    expect((await client.get('/cron/morning')).status).toBe(503);
   });
 });
 
 describe('Vercel function', () => {
   it('needs a database on Vercel instead of writing files', async () => {
-    const store = createStoreFromEnv({ dataDir: null, env: { VERCEL: '1' } });
-    await expect(store.all()).rejects.toMatchObject({ status: 503 });
+    const storage = createStorageFromEnv({ dataDir: null, env: { VERCEL: '1' } });
+    await expect(storage.open('x').state()).rejects.toMatchObject({ status: 503 });
+    await expect(storage.accounts.count()).rejects.toMatchObject({ status: 503 });
   });
 
-  it('refuses to serve anything without its environment variables', async () => {
+  it('explains what is missing instead of serving anything without a database', async () => {
     vi.stubEnv('VERCEL', '1');
-    vi.stubEnv('APP_PASSWORD', '');
-    vi.stubEnv('SESSION_SECRET', '');
     vi.stubEnv('DATABASE_URL', '');
     vi.stubEnv('POSTGRES_URL', '');
     const { default: handler } = await import('../api/index.js');
-    const client = await serve(handler);
-    expect((await client.call('GET', '/session')).body.configError).toMatch(/APP_PASSWORD/);
-    expect((await client.call('GET', '/state')).status).toBe(503);
+    const server = await serve(handler);
+    cleanups.push(server.close);
+    const client = server.client();
+    expect((await client.get('/session')).body.configError).toMatch(/No database is connected/);
+    expect((await client.get('/state')).status).toBe(401);
   });
 });

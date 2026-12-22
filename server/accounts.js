@@ -1,0 +1,309 @@
+// Who is signed in, and everything about accounts. The first account is made with SETUP_CODE;
+// after that an admin invites people with a link that lets them choose their own password.
+// Without accounts (data in a file on your own computer) there is one user and no sign-in.
+
+import crypto from 'node:crypto';
+import express from 'express';
+import { checkPassword, DEFAULT_COST, hashPassword, hashToken, newToken, sameText } from './passwords.js';
+import { HttpError, OWNER } from './storage/records.js';
+import { createLoginThrottle } from './throttle.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SESSION_DAYS = 30;
+const RENEW_BELOW_DAYS = 23;
+const LINK_DAYS = 7;
+const MIN_PASSWORD = 12;
+const MIN_SETUP_CODE = 12;
+
+const LOCAL_USER = { id: OWNER, name: '', login: '', role: 'admin' };
+
+export function createAccounts({ storage, setupCode = '', publicDeployment = false, passwordCost = DEFAULT_COST, now = Date.now }) {
+  const { accounts } = storage;
+  const throttle = accounts && createLoginThrottle(storage, { now });
+  // The __Host- prefix keeps other sites under the same domain from setting this cookie.
+  const cookieName = publicDeployment ? '__Host-daily' : 'daily_session';
+  const inDays = (days) => new Date(now() + days * DAY_MS).toISOString();
+  let decoy;
+
+  // ---------- sessions
+
+  function setCookie(req, res, value, maxAgeSeconds) {
+    const parts = [`${cookieName}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSeconds}`];
+    if (publicDeployment || req.socket?.encrypted) parts.push('Secure');
+    res.append('Set-Cookie', parts.join('; '));
+  }
+
+  async function startSession(req, res, userId) {
+    const token = newToken();
+    await accounts.addSession({ id: hashToken(token), userId, expires: inDays(SESSION_DAYS) });
+    setCookie(req, res, token, SESSION_DAYS * 24 * 60 * 60);
+  }
+
+  async function userOf(req, res) {
+    if (!accounts) return LOCAL_USER;
+    const token = readCookie(req, cookieName);
+    if (!token) return null;
+    const sessionId = hashToken(token);
+    const found = await accounts.bySession(sessionId);
+    if (!found) return null;
+    const { account, expires } = found;
+    if (Date.parse(expires) - now() < RENEW_BELOW_DAYS * DAY_MS) {
+      await accounts.extendSession(sessionId, inDays(SESSION_DAYS));
+      setCookie(req, res, token, SESSION_DAYS * 24 * 60 * 60);
+    }
+    if (!account.seenAt || now() - Date.parse(account.seenAt) > DAY_MS) await accounts.update(account.id, { seenAt: inDays(0) });
+    return { ...aboutSelf(account), sessionId };
+  }
+
+  /** Lets signed-in people through, as req.user. */
+  async function signedIn(req, res, next) {
+    const user = await userOf(req, res);
+    if (!user) throw new HttpError(401, 'Please sign in');
+    // A tab still showing someone else's data must not save it into this person's account.
+    const expected = req.get('x-daily-user');
+    if (expected && expected !== user.id) throw new HttpError(409, 'Someone else signed in on this browser');
+    req.user = user;
+    next();
+  }
+
+  function adminOnly(req, res, next) {
+    if (req.user.role !== 'admin') throw new HttpError(403, 'Only an admin can do that');
+    next();
+  }
+
+  // ---------- checks
+
+  /** Identifies who is trying passwords. Vercel sets the header itself; elsewhere it isn't trusted. */
+  function sourceOf(req) {
+    const forwarded = publicDeployment ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
+    return hashToken(`source ${forwarded || req.socket?.remoteAddress || 'unknown'}`).slice(0, 22);
+  }
+
+  /** Runs a check of a secret, limited to a few tries. `check` returns null when it is wrong. */
+  async function limited(req, check, message) {
+    const source = sourceOf(req);
+    await throttle.attempt(source);
+    const result = await check();
+    if (!result) throw new HttpError(401, message);
+    await throttle.succeeded(source);
+    return result;
+  }
+
+  async function accountWithPassword(login, password) {
+    const account = typeof login === 'string' ? await accounts.byLogin(cleanLogin(login)) : null;
+    // Checking a decoy takes as long, so the answer's timing doesn't tell which logins exist.
+    decoy ??= hashPassword(newToken(), passwordCost);
+    const correct = await checkPassword(String(password ?? ''), account?.password ?? (await decoy));
+    return correct && account?.password && !account.disabled ? account : null;
+  }
+
+  function newPassword(password, login) {
+    if (typeof password !== 'string' || password.length < MIN_PASSWORD) {
+      throw new HttpError(400, `Choose a password of at least ${MIN_PASSWORD} characters`);
+    }
+    if (password.length > 200) throw new HttpError(400, 'That password is too long');
+    if (password.toLowerCase().includes(login)) throw new HttpError(400, 'Choose a password that doesn’t contain your email');
+    return hashPassword(password, passwordCost);
+  }
+
+  const fromThisComputer = (req) => !publicDeployment && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress);
+
+  function setupProblem(req) {
+    if (fromThisComputer(req) || setupCode.length >= MIN_SETUP_CODE) return null;
+    return `To create the first account, add SETUP_CODE (at least ${MIN_SETUP_CODE} characters, your choice) in Vercel under Settings > Environment Variables, then deploy again.`;
+  }
+
+  // ---------- routes that work without being signed in
+
+  const open = express.Router();
+  const body = express.json({ limit: '10kb' });
+
+  open.get('/session', async (req, res) => {
+    const session = { accounts: Boolean(accounts), user: null, setup: null, configError: null };
+    try {
+      session.user = withoutSession(await userOf(req, res));
+      if (!session.user && (await accounts.count()) === 0) {
+        session.configError = setupProblem(req);
+        if (!session.configError) session.setup = { codeNeeded: !fromThisComputer(req) };
+      }
+    } catch (err) {
+      if (err.status !== 503) throw err;
+      session.configError = err.message;
+    }
+    res.json(session);
+  });
+
+  open.post('/login', body, async (req, res) => {
+    if (accounts) {
+      const { login, password } = req.body ?? {};
+      const account = await limited(req, () => accountWithPassword(login, password), 'Wrong email or password');
+      await startSession(req, res, account.id);
+    }
+    res.json({ ok: true });
+  });
+
+  open.post('/logout', async (req, res) => {
+    const token = accounts && readCookie(req, cookieName);
+    if (token) await accounts.removeSession(hashToken(token));
+    setCookie(req, res, '', 0);
+    res.json({ ok: true });
+  });
+
+  if (accounts) {
+    open.post('/setup', body, async (req, res) => {
+      const problem = setupProblem(req);
+      if (problem) throw new HttpError(503, problem);
+      const { code, name, login, password } = req.body ?? {};
+      if (!fromThisComputer(req)) await limited(req, () => sameText(code ?? '', setupCode), 'Wrong setup code');
+      const account = { id: OWNER, name: checkName(name), login: checkLogin(login), role: 'admin' };
+      account.password = await newPassword(password, account.login);
+      if (!(await accounts.addOwner(account))) throw new HttpError(409, 'The first account already exists. Sign in instead.');
+      await startSession(req, res, OWNER);
+      res.json({ ok: true });
+    });
+
+    const invited = (req) =>
+      limited(req, () => accounts.byLink(hashToken(req.body?.token ?? '')), 'This link has expired or was already used. Ask for a new one.');
+
+    open.post('/welcome/check', body, async (req, res) => {
+      const { name, login } = await invited(req);
+      res.json({ name, login });
+    });
+
+    open.post('/welcome', body, async (req, res) => {
+      const account = await invited(req);
+      const password = await newPassword(req.body.password, account.login);
+      await accounts.update(account.id, { password, link: null, linkExpires: null });
+      await accounts.removeSessionsOf(account.id);
+      await startSession(req, res, account.id);
+      res.json({ ok: true });
+    });
+  }
+
+  // ---------- routes for signed-in people
+
+  const own = express.Router();
+  if (accounts) {
+    own.get('/accounts', async (req, res) => {
+      const list = await accounts.list();
+      res.json({ accounts: list.map(req.user.role === 'admin' ? aboutForAdmin : aboutForOthers) });
+    });
+
+    own.post('/account', body, async (req, res) => {
+      const patch = { name: checkName(req.body?.name), login: checkLogin(req.body?.login) };
+      if (!(await accounts.update(req.user.id, patch))) throw new HttpError(409, 'Someone else already uses that email');
+      res.json({ ok: true, user: { ...withoutSession(req.user), ...patch } });
+    });
+
+    own.post('/account/password', body, async (req, res) => {
+      const { current, next } = req.body ?? {};
+      await limited(req, () => accountWithPassword(req.user.login, current), 'Your current password isn’t right');
+      await accounts.update(req.user.id, { password: await newPassword(next, req.user.login) });
+      await accounts.removeSessionsOf(req.user.id, req.user.sessionId);
+      res.json({ ok: true });
+    });
+
+    own.post('/account/sign-out-others', body, async (req, res) => {
+      await accounts.removeSessionsOf(req.user.id, req.user.sessionId);
+      res.json({ ok: true });
+    });
+
+    const newLink = () => {
+      const token = newToken();
+      return { token, stored: { link: hashToken(token), linkExpires: inDays(LINK_DAYS) } };
+    };
+
+    /** Someone other than yourself and the first account, so there is always an admin left. */
+    const someoneElse = async (req) => {
+      const account = await accounts.byId(req.params.id);
+      if (!account) throw new HttpError(404, 'That account no longer exists');
+      if (account.id === req.user.id) throw new HttpError(400, 'You can’t do that to your own account');
+      if (account.id === OWNER) throw new HttpError(400, 'You can’t do that to the first account');
+      return account;
+    };
+
+    own.post('/accounts', adminOnly, body, async (req, res) => {
+      const { token, stored } = newLink();
+      const account = {
+        id: crypto.randomUUID(),
+        name: checkName(req.body?.name),
+        login: checkLogin(req.body?.login),
+        role: checkRole(req.body?.role),
+        ...stored,
+      };
+      if (!(await accounts.add(account))) throw new HttpError(409, 'Someone already uses that email');
+      res.json({ ok: true, account: aboutForAdmin(await accounts.byId(account.id)), token });
+    });
+
+    own.post('/accounts/:id', adminOnly, body, async (req, res) => {
+      const account = await someoneElse(req);
+      const patch = {};
+      if (req.body?.role !== undefined) patch.role = checkRole(req.body.role);
+      if (typeof req.body?.disabled === 'boolean') patch.disabled = req.body.disabled;
+      if (Object.keys(patch).length) await accounts.update(account.id, patch);
+      if (patch.disabled) await accounts.removeSessionsOf(account.id);
+      res.json({ ok: true });
+    });
+
+    /** A link to choose a new password, for an invitation that expired or a forgotten password. */
+    own.post('/accounts/:id/link', adminOnly, body, async (req, res) => {
+      const account = await someoneElse(req);
+      const { token, stored } = newLink();
+      await accounts.update(account.id, stored);
+      res.json({ ok: true, token });
+    });
+
+    own.post('/accounts/:id/delete', adminOnly, body, async (req, res) => {
+      const account = await someoneElse(req);
+      if (!account.disabled) throw new HttpError(400, 'Turn off sign-in for this account first');
+      await storage.erase(account.id);
+      await accounts.remove(account.id);
+      res.json({ ok: true });
+    });
+  }
+
+  return { open, own, signedIn, adminOnly, userOf };
+}
+
+const aboutSelf = ({ id, name, login, role }) => ({ id, name, login, role });
+const aboutForOthers = ({ id, name, disabled }) => ({ id, name, disabled });
+const aboutForAdmin = (a) => ({
+  ...aboutSelf(a),
+  disabled: a.disabled,
+  waiting: !a.password,
+  linkExpires: a.link ? a.linkExpires : null,
+  seenAt: a.seenAt,
+});
+
+function withoutSession(user) {
+  if (!user) return null;
+  const { sessionId, ...rest } = user;
+  return rest;
+}
+
+const cleanLogin = (login) => login.trim().toLowerCase();
+
+function checkLogin(value) {
+  const login = typeof value === 'string' ? cleanLogin(value) : '';
+  if (!/^\S{3,100}$/.test(login)) throw new HttpError(400, 'Enter an email address');
+  return login;
+}
+
+function checkName(value) {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || name.length > 60) throw new HttpError(400, 'Enter a name of up to 60 characters');
+  return name;
+}
+
+function checkRole(value) {
+  if (value !== 'admin' && value !== 'member') throw new HttpError(400, 'The role must be admin or member');
+  return value;
+}
+
+function readCookie(req, name) {
+  for (const part of String(req.headers.cookie ?? '').split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim();
+  }
+  return null;
+}
