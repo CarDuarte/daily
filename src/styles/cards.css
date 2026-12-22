@@ -4,7 +4,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 16px 18px;
+  padding: 20px 22px;
   min-width: 0;
 }
 
@@ -13,50 +13,63 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.card-head .btn.sm {
+  margin: -4px -8px -4px 0;
 }
 
 .card-sub {
-  margin-top: 2px;
-  color: var(--ink-2);
-  font-size: 12.5px;
+  margin-top: 3px;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 
 .head-meter {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 140px;
-  font-size: 12.5px;
+  width: 150px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
+/* The week's numbers: one strip instead of five boxes. */
 .stat-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 
 .stat-tile {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 14px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  gap: 4px;
+  padding: 18px 22px 16px;
+  /* Each tile draws the line on its left; the first column's falls outside the strip. */
+  margin-left: -1px;
+  border-left: 1px solid var(--border);
 }
 
 .stat-label {
   font-size: 13px;
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 
 .stat-value {
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+.stat-tile:has(.tone-overdue) .stat-value {
+  color: var(--danger-text);
 }
 
 .stat-delta,
@@ -64,8 +77,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
-  color: var(--ink-2);
+  min-height: 18px;
+  font-size: 13px;
+  color: var(--ink-3);
 }
 
 .stat-delta.good {
@@ -79,34 +93,49 @@
 .stat-note a {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
+/* Two columns that stack on their own, so a short card never leaves a hole beside a tall one:
+   wide cards (.span-2) go left, the others right. In the markup, a right-hand card comes before
+   the wide card it sits next to. */
 .dash-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  align-items: start;
+  --side: calc((100% - 32px) / 3);
+  display: flow-root;
 }
 
-.span-2 {
-  grid-column: span 2;
+.dash-grid > * {
+  float: right;
+  clear: right;
+  width: var(--side);
+  margin-bottom: 16px;
+}
+
+.dash-grid > .span-2 {
+  float: left;
+  clear: left;
+  width: calc(100% - var(--side) - 16px);
 }
 
 .progress-list {
   list-style: none;
-  margin: 0;
+  margin: 0 -10px -8px;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
+/* One transit line per project, in its color, with a stop where it is now. */
 .progress-row {
+  --meter-fill: var(--tone);
+  --meter-track: color-mix(in srgb, var(--tone) 24%, var(--surface));
   display: grid;
-  grid-template-columns: minmax(140px, 1.2fr) minmax(80px, 2fr) 44px 80px 110px;
+  grid-template-columns: minmax(150px, 190px) minmax(80px, 1fr) 46px 96px 114px;
   align-items: center;
   gap: 12px;
-  padding: 9px 6px;
-  border-radius: 6px;
+  min-height: 42px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
   color: var(--ink);
 }
 
@@ -115,45 +144,72 @@
   text-decoration: none;
 }
 
+/* The end of the line. */
+.progress-row .meter::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  border: 2.5px solid var(--meter-track);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.progress-row .meter-fill {
+  z-index: 1;
+}
+
+.progress-row .meter.complete .meter-fill,
+.progress-row .meter-md.complete .meter-fill::after {
+  background: var(--tone);
+  border-color: var(--tone);
+}
+
 .pr-name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .pr-pct {
   text-align: right;
 }
 
+.pr-due {
+  text-align: right;
+}
+
 .today-summary {
   display: grid;
-  gap: 12px;
-  margin: 0 0 12px;
+  gap: 14px;
+  margin: 0 0 16px;
 }
 
 .today-summary > div {
   display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
+  grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .today-summary dt {
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .today-summary dd {
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: 13.5px;
 }
 
 .today-summary dd .num {
-  min-width: 56px;
+  min-width: 58px;
   text-align: right;
 }

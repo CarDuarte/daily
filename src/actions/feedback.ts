@@ -7,6 +7,7 @@ import {
   openTaskAtom,
   projectDialogAtom,
   quickAddAtom,
+  selectingAtom,
   selectionAtom,
   toastsAtom,
   type ConfirmRequest,
@@ -48,6 +49,10 @@ export const openTask = (id: string | null) => openTaskAtom.set(id);
 export const openQuickAdd = (defaults: Partial<Task> = {}) => quickAddAtom.set(defaults);
 export const openAutomations = (projectId: string | null) => automationsAtom.set(projectId ?? 'all');
 export const select = (ids: Iterable<string> = []) => selectionAtom.set(new Set(ids));
+export function stopSelecting() {
+  select();
+  selectingAtom.set(false);
+}
 export const openNewProject = () => projectDialogAtom.set({ mode: 'create' });
 export const openEditProject = (id: string) => projectDialogAtom.set({ mode: 'edit', id });
 export const openActivityDialog = (state: { activityId?: string; defaults?: Partial<Activity> } = {}) =>

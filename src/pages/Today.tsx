@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Flame, Lightbulb, Play, Plus, Repeat, Search, StickyNote, Sun, Trash2, X } from 'lucide-react';
 import {
   completedOn,
@@ -19,6 +19,7 @@ import { BarList } from '../components/Charts';
 import { RoutinesDialog } from '../components/Dialogs';
 import { ProjectChip, TaskLine } from '../components/TaskCells';
 import { AutoSaveText, CheckCircle, Dot, EmptyState, Popover, ProgressBar, useAnchor, useLocalState } from '../components/ui';
+import { fillOf } from '../lib/colors';
 import {
   addDays,
   formatLongDate,
@@ -490,7 +491,7 @@ function TimeLogCard({ date }: { date: string }) {
           {entries.map((a) => {
             const project = a.projectId ? projectById.get(a.projectId) : undefined;
             return (
-              <li key={a.id} className="log-entry">
+              <li key={a.id} className="log-entry" style={{ '--stop': fillOf(project?.color ?? 'gray') } as CSSProperties}>
                 <span className="log-time num">{a.startTime ?? '—'}</span>
                 <span className="log-dur num">{formatMinutes(a.minutes)}</span>
                 <button type="button" className="log-title" onClick={() => openActivityDialog({ activityId: a.id })}>

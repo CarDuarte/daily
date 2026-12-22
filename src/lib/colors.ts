@@ -1,4 +1,6 @@
-// Colors are stored as tokens and resolved through CSS variables (see styles.css), so each
+import type { CSSProperties } from 'react';
+
+// Colors are stored as tokens and resolved through CSS variables (see styles/tokens.css), so each
 // one has a light and a dark step. The categorical order is fixed and validated for color
 // vision deficiency; the status and priority tokens are kept apart from it.
 
@@ -21,12 +23,12 @@ const NAMES: Record<string, string> = {
   gray: 'Gray',
   good: 'Status green',
   warning: 'Status amber',
-  serious: 'Status coral',
+  serious: 'Status orange',
   critical: 'Status red',
-  p1: 'Blue, lightest',
-  p2: 'Blue, light',
-  p3: 'Blue, dark',
-  p4: 'Blue, darkest',
+  p1: 'Petrol, faintest',
+  p2: 'Petrol, faint',
+  p3: 'Petrol, strong',
+  p4: 'Petrol, strongest',
 };
 
 const TOKENS = new Set(Object.keys(NAMES));
@@ -34,6 +36,12 @@ const TOKENS = new Set(Object.keys(NAMES));
 export const fillOf = (color: string) => (TOKENS.has(color) ? `var(--c-${color})` : color);
 export const inkOf = (color: string) => (TOKENS.has(color) ? `var(--c-${color}-ink)` : inkForHex(color));
 export const colorName = (color: string) => NAMES[color] ?? color;
+
+/**
+ * The style for anything drawn in a label's color: --tone is the solid color and --tone-ink the text
+ * color on top of it. The stylesheet decides how much of the color shows (see styles/labels.css).
+ */
+export const toneOf = (color: string) => ({ '--tone': fillOf(color), '--tone-ink': inkOf(color) }) as CSSProperties;
 
 export function categoricalAt(index: number): string {
   return CATEGORICAL[((index % CATEGORICAL.length) + CATEGORICAL.length) % CATEGORICAL.length];

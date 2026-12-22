@@ -105,9 +105,11 @@ function ProjectCard({ project, progress, tasks }: { project: Project; progress:
               {project.name}
             </a>
           </h3>
-          <Pill color={status.color} className="sm">
-            {status.name}
-          </Pill>
+          {project.status !== 'active' && (
+            <Pill color={status.color} className="sm">
+              {status.name}
+            </Pill>
+          )}
         </div>
         <button
           type="button"

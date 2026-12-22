@@ -2,23 +2,30 @@
 
 .board-head {
   display: grid;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 22px;
 }
 
 .board-title-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
 .board-icon {
-  font-size: 26px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--tone, var(--accent)) 18%, var(--surface));
+  font-size: 23px;
 }
 
 .board-title {
-  font-size: 24px;
+  font-size: 28px;
   min-width: 0;
 }
 
@@ -30,20 +37,26 @@
 .board-meta {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 8px 20px;
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ink-2);
 }
 
 .meta-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+}
+
+/* The project's own line. */
+.board-head .meter {
+  --meter-fill: var(--tone);
+  --meter-track: color-mix(in srgb, var(--tone) 26%, var(--surface));
 }
 
 .meta-progress .meter {
-  width: 160px;
+  width: 220px;
   flex: none;
 }
 
@@ -56,7 +69,16 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
+}
+
+.toolbar .select.sm {
+  height: 36px;
+  font-size: 13.5px;
+}
+
+.toolbar .toggle {
+  padding: 0 4px;
 }
 
 .toolbar-search {
@@ -68,69 +90,108 @@
 
 .toolbar-search svg {
   position: absolute;
-  left: 9px;
+  left: 11px;
   pointer-events: none;
 }
 
 .toolbar-search input {
   width: 220px;
-  height: 32px;
-  padding: 0 10px 0 30px;
+  height: 36px;
+  padding: 0 11px 0 33px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
 }
 
+.toolbar-search input:hover {
+  border-color: var(--ink-3);
+}
+
+/* The rows adapt to the width of this box, so the table never scrolls sideways: columns step
+   aside first, and in a narrow box each row becomes a card (see responsive.css). */
 .board-scroll {
-  overflow-x: auto;
+  container: board / inline-size;
   padding-bottom: 8px;
 }
 
+/* Columns after the name: status, priority, owner, progress, start, due, actions; then their sum,
+   which the group's name keeps clear for the column labels. */
 .group {
-  --board-cols: 6px 26px minmax(260px, 1fr) 136px 116px 116px 172px 104px 104px 40px;
-  min-width: 1080px;
-  margin-bottom: 26px;
+  --board-side: 130px 104px 124px 116px 92px 106px 34px;
+  --board-side-width: 706px;
+  --board-cols: 8px 26px minmax(0, 1fr) var(--board-side);
+  --line: var(--group-color);
+  margin-bottom: 20px;
 }
 
+/* The group's name shares its row with the column labels, and both stay in view while its tasks
+   scroll by. The labels live in the table, so they are pulled up over the name's row. */
 .group-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 0 0 5px;
+  background: var(--page);
 }
 
+.group-head:has(+ .table) {
+  padding-right: var(--board-side-width);
+}
+
+/* Where the line starts. */
 .group-swatch {
-  width: 4px;
-  height: 18px;
-  border-radius: 2px;
-  background: var(--group-color);
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  margin-right: 3px;
+  border: 5px solid var(--group-color);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.group-head:has(+ .table)::after {
+  content: '';
+  position: absolute;
+  left: 49px;
+  top: 50%;
+  bottom: 0;
+  width: 3px;
+  background: var(--line);
 }
 
 .group-name {
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .group-count {
   color: var(--ink-3);
-  font-size: 12.5px;
-  margin-left: 4px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
+/* A closed group is one row: its name, then how its tasks stand. */
 .group-collapsed {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
-  height: 40px;
-  padding: 0 12px;
-  border-left: 6px solid var(--group-color);
-  border-radius: 6px;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
+  height: 46px;
+  margin-top: -46px;
+  margin-left: 45%;
+  padding-right: 12px;
+  font-size: 13.5px;
+  pointer-events: none;
 }
 
 .group-collapsed .battery {
@@ -138,25 +199,56 @@
 }
 
 .group-collapsed .meter {
-  max-width: 160px;
+  flex: none;
+  width: 96px;
 }
 
 .table {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
+  border-radius: 12px;
   background: var(--surface);
 }
 
-.trow {
+.group .table,
+.work-section .table {
+  display: flow-root;
+}
+
+/* The hairline between rows starts after the stops, so the group's line runs through unbroken. */
+.trow,
+.wrow {
+  --row-inset: 71px;
+  position: relative;
   display: grid;
+  min-height: 41px;
+  background: linear-gradient(var(--grid), var(--grid)) no-repeat right bottom / calc(100% - var(--row-inset)) 1px;
+}
+
+.trow {
   grid-template-columns: var(--board-cols);
-  min-height: 40px;
-  border-bottom: 1px solid var(--grid);
+}
+
+.trow:last-child,
+.trow.thead,
+.wrow:last-child,
+.wrow.thead {
+  background-image: none;
 }
 
 .trow:last-child {
-  border-bottom: 0;
+  border-radius: 0 0 11px 11px;
+}
+
+/* A project can have hundreds of tasks; rows out of sight cost nothing until you scroll to them. */
+.task-row,
+.work-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 41px;
+}
+
+.thead + .trow,
+.thead + .wrow {
+  border-radius: 11px 11px 0 0;
 }
 
 .cell {
@@ -164,11 +256,6 @@
   align-items: center;
   min-width: 0;
   padding: 0 8px;
-  border-right: 1px solid var(--grid);
-}
-
-.trow > .cell:last-child {
-  border-right: 0;
 }
 
 .cell.center {
@@ -177,19 +264,12 @@
 
 .cell.bar {
   padding: 0;
-  background: var(--group-color);
-  border-right: 0;
-}
-
-.cell.bar.faded {
-  opacity: 0.4;
 }
 
 .cell.handle {
   justify-content: center;
   padding: 0;
   color: var(--ink-3);
-  border-right: 0;
 }
 
 .task-row .cell.handle {
@@ -201,50 +281,107 @@
   opacity: 1;
 }
 
-.trow.thead {
-  min-height: 34px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-2);
-  background: var(--surface);
+/* Column labels sit above the table, on the page. */
+.trow.thead,
+.wrow.thead {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  min-height: 46px;
+  margin-top: -47px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+  pointer-events: none;
 }
 
-.task-row:hover {
-  background: var(--surface-2);
+.thead .cell.center {
+  justify-content: flex-start;
+}
+
+.thead .cell-status,
+.thead .cell-priority,
+.thead .cell-owner {
+  padding-left: 14px;
+}
+
+.thead .cell-progress {
+  padding-left: 12px;
+}
+
+.trow.thead .cell-name {
+  visibility: hidden;
+}
+
+.task-row:hover,
+.work-row:hover {
+  background-color: var(--surface-2);
 }
 
 .task-row.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
+  box-shadow: inset 0 3px 0 var(--focus);
 }
 
 .task-row.drop-after {
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 -3px 0 var(--focus);
 }
 
 .add-task.drop-before {
-  box-shadow: inset 0 2px 0 var(--accent);
+  box-shadow: inset 0 3px 0 var(--focus);
 }
 
+/* Stop, name, badges, tags. The name takes what it needs before the tags get any room. */
 .cell-title {
   position: relative;
-  gap: 8px;
-  padding: 6px 8px 6px 4px;
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr);
+  column-gap: 11px;
+  padding: 5px 8px 5px 6px;
 }
 
-.cell-title .inline-text,
-.cell-title .inline-input {
-  flex: 0 1 auto;
+.cell-title > :not(.open-btn) {
+  grid-row: 1;
+}
+
+.cell-title > .inline-input {
+  z-index: 1;
+  grid-column: 2 / -1;
+  width: calc(100% + 8px);
+}
+
+.cell-title > .badges {
+  grid-column: 3;
+}
+
+.cell-title > .row-tags {
+  grid-column: 4;
+}
+
+/* The group's line runs through its tasks. */
+.cell-title::before,
+.add-cell::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--line, var(--axis));
+}
+
+.task-title {
+  font-weight: 500;
 }
 
 .task-title.is-done {
   color: var(--ink-3);
-  text-decoration: line-through;
+  font-weight: 400;
 }
 
 .badges {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex: none;
   color: var(--ink-3);
 }
@@ -252,8 +389,31 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A tag that doesn't fit wraps out of sight instead of being cut in half. */
+.row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 8px;
+  height: 20px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.row-tags::before {
+  content: '';
+  height: 20px;
+}
+
+.row-tags span {
+  white-space: nowrap;
 }
 
 /* Overlays the end of the name on hover, so it never takes room from the name itself. */
@@ -264,16 +424,20 @@
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  box-shadow: var(--shadow-1);
-  padding: 0 8px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--surface);
-  color: var(--ink-2);
-  font-size: 12px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
   opacity: 0;
+}
+
+.open-btn:hover {
+  border-color: var(--ink-3);
 }
 
 .trow:hover .open-btn,
@@ -282,49 +446,83 @@
   opacity: 1;
 }
 
-@media (hover: none) {
-  .open-btn {
-    opacity: 1;
-  }
-}
-
 .cell-label {
-  padding: 0;
+  padding: 0 4px;
 }
 
 .label-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  height: 100%;
-  min-height: 39px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 0;
-  font-weight: 600;
-  font-size: 13px;
-  padding: 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tone, var(--c-gray)) var(--tint), var(--surface));
+  color: var(--ink);
+  font-weight: 500;
+  font-size: 13.5px;
+  text-align: left;
   white-space: nowrap;
 }
 
 .label-cell:hover {
-  filter: brightness(1.06);
+  background: color-mix(in srgb, var(--tone, var(--c-gray)) calc(var(--tint) + 12%), var(--surface));
 }
 
-.label-cell.empty {
+/* Priority and owner carry their own mark, so they need no background. */
+.label-cell.plain {
   background: transparent;
+  color: var(--ink-2);
 }
 
-.label-cell.empty:hover {
+.label-cell.plain:hover,
+.label-cell.plain[aria-expanded='true'] {
   background: var(--surface-3);
+  color: var(--ink);
+}
+
+.label-cell.empty::before {
+  content: '+';
+  color: var(--ink-3);
+  font-size: 16px;
+  opacity: 0;
+}
+
+.label-cell.empty:hover::before,
+.label-cell.empty:focus-visible::before,
+.label-cell.empty[aria-expanded='true']::before {
+  opacity: 1;
 }
 
 .cell-progress {
-  padding: 0 10px;
+  padding: 0 8px 0 12px;
 }
 
 .cell-date {
-  justify-content: center;
+  justify-content: flex-start;
   padding: 0 4px;
+}
+
+.thead .cell-start,
+.thead .cell-due {
+  padding-left: 12px;
+}
+
+.cell-date .date-btn {
+  width: 100%;
+}
+
+.cell-date .date-btn-label {
+  width: 100%;
+  text-align: left;
+}
+
+.cell-date .date-clear {
+  position: absolute;
+  right: 5px;
 }
 
 .cell-actions {
@@ -332,125 +530,200 @@
   padding: 0;
 }
 
+/* Finished stops step back, so the open ones stand out. */
+:is(.trow, .wrow).is-done .label-cell:not(:hover) {
+  background: transparent;
+}
+
+:is(.trow, .wrow).is-done :is(.label-cell, .date-btn-label, .slider-value, .project-chip) {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+:is(.trow, .wrow).is-done .level .on {
+  fill: var(--axis);
+}
+
+:is(.trow, .wrow, .kcard).is-done .avatar {
+  background: color-mix(in srgb, var(--tone) 20%, var(--surface));
+  color: var(--ink-2);
+}
+
+/* "Done" already says 100%; the slider comes back when you point at the row. */
+:is(.trow, .wrow).is-done:not(:hover):not(:focus-within) .slider {
+  opacity: 0;
+}
+
 .add-task {
-  min-height: 38px;
+  min-height: 42px;
+}
+
+.add-task:first-child {
+  border-radius: 11px;
 }
 
 .add-cell {
+  position: relative;
   grid-column: 3 / -1;
-  gap: 8px;
+  gap: 11px;
+  padding-left: 6px;
   color: var(--ink-3);
-  border-right: 0;
   cursor: text;
+}
+
+.add-cell::before {
+  bottom: 50%;
+}
+
+.add-cell:hover {
+  color: var(--ink-2);
+}
+
+/* The next stop, not built yet. */
+.add-cell svg {
+  position: relative;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  padding: 2px;
+  border: 1.5px dashed var(--axis);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.add-cell:focus-within svg {
+  border: 1.5px solid var(--focus);
+  color: var(--focus);
 }
 
 .add-cell input {
   flex: 1;
-  height: 30px;
+  min-width: 0;
+  height: 32px;
+  padding: 0;
   border: 0;
   background: transparent;
+  color: var(--ink);
   outline: none;
 }
 
 .tsummary {
   min-height: 34px;
-  background: var(--surface-2);
-}
-
-.tsummary .cell {
-  border-right-color: transparent;
 }
 
 .summary-cell {
   gap: 8px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  color: var(--ink-2);
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--ink-3);
 }
 
 .battery {
   display: flex;
   gap: 2px;
   width: 100%;
-  height: 14px;
+  height: 7px;
 }
 
 .battery > span {
   min-width: 3px;
 }
 
+.battery > span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
 .battery > span:last-child {
   border-radius: 0 4px 4px 0;
 }
 
+.battery > span:only-child {
+  border-radius: 4px;
+}
+
 .battery.empty {
   background: var(--surface-3);
-  border-radius: 0 4px 4px 0;
+  border-radius: 4px;
 }
 
 .add-group {
-  margin-top: -8px;
+  margin-top: -4px;
 }
 
-/* Kanban */
+/* ========================================================================== Kanban */
 
 .kanban {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(260px, 1fr);
-  gap: 12px;
+  gap: 14px;
   align-items: start;
   overflow-x: auto;
-  padding-bottom: 12px;
+  padding: 2px 2px 14px;
+  margin: 0 -2px;
 }
 
 .kanban-col {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  padding: 10px;
+  align-content: start;
+  padding: 8px 10px 10px;
   min-height: 180px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  border-top: 4px solid var(--tone, var(--axis));
+  border-radius: 4px 4px var(--radius) var(--radius);
+  background: color-mix(in srgb, var(--surface-3) 62%, var(--page));
 }
 
 .kanban-col.over {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 2px var(--focus);
 }
 
 .kanban-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 2px 4px;
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 4px 2px;
 }
 
 .kanban-head h3 {
   flex: 1;
-  font-size: 13.5px;
-}
-
-.kanban-key {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .kanban-cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
+.kanban-cards:empty {
+  display: none;
+}
+
 .kcard {
+  position: relative;
   display: grid;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 11px 14px 11px 18px;
+  border-radius: 11px;
   background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-1);
   cursor: grab;
+}
+
+/* The card's piece of its group's line. */
+.kcard::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--line, var(--axis));
 }
 
 .kcard:hover {
@@ -462,7 +735,8 @@
   border: 0;
   background: none;
   text-align: left;
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -470,54 +744,63 @@
   color: var(--accent-text);
 }
 
-.kcard.is-done .kcard-title {
-  color: var(--ink-3);
-  text-decoration: line-through;
+.kcard.is-done::before {
+  opacity: 0.45;
 }
 
-.kcard-meta,
-.kcard-foot {
+.kcard.is-done .kcard-title {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.kcard-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px 12px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
-.kcard-foot {
-  justify-content: space-between;
+.kcard-meta .badges {
+  margin-left: auto;
+}
+
+.kcard .avatar {
+  width: 20px;
+  height: 20px;
 }
 
 .kcard-group {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .kcard-progress {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
 .kcard-progress .num {
-  width: 32px;
+  width: 34px;
   text-align: right;
 }
 
 .kanban-add {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
+  gap: 7px;
+  height: 36px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-2);
+  font-weight: 500;
 }
 
 .kanban-add:hover {

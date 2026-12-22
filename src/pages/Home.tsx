@@ -4,6 +4,7 @@ import { BarList, ChartCard, ColumnChart, deltaOf, StackedBar, StatTile, type Ba
 import { WhoAreYou } from '../components/Accounts';
 import { TaskLine } from '../components/TaskCells';
 import { Dot, EmptyState, ProgressBar } from '../components/ui';
+import { toneOf } from '../lib/colors';
 import {
   addDays,
   diffDays,
@@ -191,7 +192,7 @@ export function HomePage() {
                 const late = p.dueDate !== null && p.dueDate < today;
                 return (
                   <li key={p.id}>
-                    <a className="progress-row" href={hrefOf({ page: 'project', id: p.id })}>
+                    <a className="progress-row" href={hrefOf({ page: 'project', id: p.id })} style={toneOf(p.color)}>
                       <span className="pr-name">
                         <span aria-hidden="true">{p.icon}</span>
                         <span className="truncate">{p.name}</span>
@@ -298,36 +299,25 @@ export function HomePage() {
         </section>
 
         <ChartCard
-          title="Finished tasks"
-          subtitle="Per week, last 12 weeks"
-          table={{ columns: ['Week of', 'Finished'], rows: weeks.map((w) => [formatDate(w.start), w.count]) }}
-        >
-          <ColumnChart data={weekColumns} formatTick={String} formatValue={(n) => `${n} ${n === 1 ? 'task' : 'tasks'}`} highlightKey={weekStart} ariaLabel="Tasks finished per week over the last 12 weeks" />
-        </ChartCard>
-
-        {logsTime && (
-          <ChartCard
-            className="span-2"
-            title="Time logged"
-            subtitle="Last 14 days, in hours"
-            table={{ columns: ['Day', 'Time logged'], rows: columns.map((c) => [c.detail, formatMinutes(c.value * 60)]) }}
-          >
-            <ColumnChart
-              data={columns}
-              formatTick={(h) => `${h}h`}
-              formatValue={(h) => formatMinutes(h * 60)}
-              highlightKey={today}
-              ariaLabel="Hours logged per day over the last 14 days"
-            />
-          </ChartCard>
-        )}
-
-        <ChartCard
           title="Open tasks by status"
           subtitle={`${open.length} open ${open.length === 1 ? 'task' : 'tasks'}`}
           table={{ columns: ['Status', 'Tasks'], rows: statusSegments.map((s) => [s.label, s.value]) }}
         >
           {open.length ? <StackedBar segments={statusSegments} /> : <p className="muted small">No open tasks.</p>}
+        </ChartCard>
+
+        <ChartCard
+          title="Finished tasks"
+          subtitle="Per week, last 12 weeks"
+          table={{ columns: ['Week of', 'Finished'], rows: weeks.map((w) => [formatDate(w.start), w.count]) }}
+        >
+          <ColumnChart
+            data={weekColumns}
+            formatTick={String}
+            formatValue={(n) => `${n} ${n === 1 ? 'task' : 'tasks'}`}
+            highlightKey={weekStart}
+            ariaLabel="Tasks finished per week over the last 12 weeks"
+          />
         </ChartCard>
 
         <section className="card span-2">
@@ -352,13 +342,34 @@ export function HomePage() {
         </section>
 
         {logsTime && (
-          <ChartCard
-            title="Time by project"
-            subtitle="This week"
-            table={{ columns: ['Project', 'Time'], rows: projectBars.map((b) => [b.text, formatMinutes(b.value)]) }}
-          >
-            {projectBars.length ? <BarList items={projectBars} format={formatMinutes} /> : <p className="muted small">No time logged this week yet.</p>}
-          </ChartCard>
+          <>
+            <ChartCard
+              title="Time by project"
+              subtitle="This week"
+              table={{ columns: ['Project', 'Time'], rows: projectBars.map((b) => [b.text, formatMinutes(b.value)]) }}
+            >
+              {projectBars.length ? <BarList items={projectBars} format={formatMinutes} /> : <p className="muted small">No time logged this week yet.</p>}
+            </ChartCard>
+
+            <ChartCard
+              className="span-2"
+              title="Time logged"
+              subtitle="Last 14 days, in hours"
+              table={{ columns: ['Day', 'Time logged'], rows: columns.map((c) => [c.detail, formatMinutes(c.value * 60)]) }}
+            >
+              {columns.some((c) => c.value > 0) ? (
+                <ColumnChart
+                  data={columns}
+                  formatTick={(h) => `${h}h`}
+                  formatValue={(h) => formatMinutes(h * 60)}
+                  highlightKey={today}
+                  ariaLabel="Hours logged per day over the last 14 days"
+                />
+              ) : (
+                <p className="muted small">No time logged in the last 14 days. The timer in the top bar is the quickest way to start.</p>
+              )}
+            </ChartCard>
+          </>
         )}
       </div>
     </div>

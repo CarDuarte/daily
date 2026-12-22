@@ -1,7 +1,7 @@
 /* ========================================================================== Filters, selection, bulk edit */
 
-.toolbar .toolbar-search input {
-  width: 180px;
+.board-page .toolbar-search input {
+  width: 190px;
 }
 
 .facets {
@@ -73,23 +73,31 @@
 }
 
 [aria-checked='true'] > .tick,
-.select-box[aria-checked='true'],
-.select-box[aria-checked='mixed'] {
+.select-box[aria-checked='true'] {
   border-color: var(--accent-btn);
   background: var(--accent-btn);
   color: #ffffff;
 }
 
+/* In the margin before the line, next to the handle for dragging. */
 .select-box {
-  position: relative;
+  position: absolute;
+  top: calc(50% - 8px);
+  left: -31px;
+  z-index: 2;
   opacity: 0;
+}
+
+/* Placed in the whole cell, not in its first grid row. */
+.cell-title > .select-box {
+  grid-row: auto;
 }
 
 /* A larger target than the box itself. */
 .select-box::after {
   content: '';
   position: absolute;
-  inset: -10px -4px;
+  inset: -12px -2px;
 }
 
 .select-box.shown,
@@ -99,39 +107,45 @@
   opacity: 1;
 }
 
-.select-box .dash {
-  width: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
+.cell.handle {
+  justify-content: flex-end;
 }
 
-@media (hover: none) {
-  .select-box {
-    opacity: 1;
-  }
+/* My work has no handle, so its rows make room for the box. */
+.wrow {
+  --row-inset: 64px;
 }
 
-[data-selected] {
-  background: var(--accent-soft);
+.wrow .cell-title {
+  padding-left: 34px;
 }
 
-/* Rows out of view aren't laid out until they are scrolled to, so long lists open quickly. */
-.task-row,
-.wrow:not(.thead) {
-  content-visibility: auto;
-  contain-intrinsic-height: auto 41px;
+.wrow .cell-title::before {
+  left: 42px;
 }
 
-/* Tags fill what room the name leaves, and give way to it. */
-.row-tags {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--ink-3);
+.wrow .select-box {
+  left: 9px;
+}
+
+.select-all {
+  opacity: 0;
+}
+
+.select-all.shown,
+.select-all:focus-visible,
+.group-head:hover .select-all,
+.work-head:hover .select-all {
+  opacity: 1;
+}
+
+.select-toggle {
+  display: none;
+}
+
+.trow[data-selected],
+.wrow[data-selected] {
+  background-color: var(--accent-soft);
 }
 
 .sort-btn {
@@ -156,8 +170,10 @@
   color: var(--accent-text);
 }
 
-.thead .cell-title .sort-btn {
+/* The header lets clicks through to the group's name below it, except on its buttons. */
+.thead .sort-btn {
   margin-left: -6px;
+  pointer-events: auto;
 }
 
 .bulk-bar {

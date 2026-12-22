@@ -1,15 +1,28 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { ListChecks, Maximize2, Repeat, StickyNote, Sun } from 'lucide-react';
 import { openTask, setTaskDone, updateTask } from '../actions';
-import { fillOf, inkOf } from '../lib/colors';
+import { fillOf, toneOf } from '../lib/colors';
 import { formatRelative, todayKey } from '../lib/dates';
 import { describeRepeat } from '../lib/repeat';
-import { effectiveProgress, isDone, ownerOf, priorityOf, statusOf } from '../lib/logic';
+import { effectiveProgress, isDone, ownerOf, priorityOf, priorityRank, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
 import { useDb } from '../state';
 import type { Project, Task } from '../types';
 import { SelectBox } from './Selection';
-import { CheckCircle, DateButton, Dot, InlineText, LabelPicker, Pill, ProgressBar, ProgressSlider, useAnchor } from './ui';
+import {
+  Avatar,
+  CheckCircle,
+  DateButton,
+  Dot,
+  InlineText,
+  LabelPicker,
+  LevelBars,
+  Pill,
+  ProgressBar,
+  ProgressSlider,
+  ToneDot,
+  useAnchor,
+} from './ui';
 
 export function dueTone(task: Task, done: boolean, today = todayKey()): 'overdue' | 'today' | null {
   if (!task.dueDate || done) return null;
@@ -22,17 +35,18 @@ export function StatusCell({ task }: { task: Task }) {
   const { anchor, toggle, close } = useAnchor();
   const status = statusOf(settings, task.statusId);
   return (
-    <div className="cell cell-label">
+    <div className="cell cell-label cell-status">
       <button
         type="button"
         className="label-cell"
-        style={{ background: fillOf(status.color), color: inkOf(status.color) }}
+        style={toneOf(status.color)}
         onClick={toggle}
         aria-haspopup="listbox"
         aria-expanded={Boolean(anchor)}
         aria-label={`Status: ${status.name}. Change status`}
       >
-        {status.name}
+        <ToneDot kind={status.kind ?? 'todo'} />
+        <span className="truncate">{status.name}</span>
       </button>
       <LabelPicker
         anchor={anchor}
@@ -50,17 +64,22 @@ export function PriorityCell({ task }: { task: Task }) {
   const { anchor, toggle, close } = useAnchor();
   const priority = priorityOf(settings, task.priorityId);
   return (
-    <div className="cell cell-label">
+    <div className={`cell cell-label cell-priority${priority ? '' : ' is-empty'}`}>
       <button
         type="button"
-        className={`label-cell${priority ? '' : ' empty'}`}
-        style={priority ? { background: fillOf(priority.color), color: inkOf(priority.color) } : undefined}
+        className={`label-cell plain${priority ? '' : ' empty'}`}
+        style={priority ? toneOf(priority.color) : undefined}
         onClick={toggle}
         aria-haspopup="listbox"
         aria-expanded={Boolean(anchor)}
         aria-label={`Priority: ${priority?.name ?? 'none'}. Change priority`}
       >
-        {priority?.name ?? ''}
+        {priority && (
+          <>
+            <LevelBars rank={priorityRank(settings, priority.id)} total={settings.priorities.length} />
+            <span className="truncate">{priority.name}</span>
+          </>
+        )}
       </button>
       <LabelPicker
         anchor={anchor}
@@ -79,17 +98,21 @@ export function OwnerCell({ task }: { task: Task }) {
   const { anchor, toggle, close } = useAnchor();
   const owner = ownerOf(settings, task.ownerId);
   return (
-    <div className="cell cell-label">
+    <div className={`cell cell-label cell-owner${owner ? '' : ' is-empty'}`}>
       <button
         type="button"
-        className={`label-cell${owner ? '' : ' empty'}`}
-        style={owner ? { background: fillOf(owner.color), color: inkOf(owner.color) } : undefined}
+        className={`label-cell plain${owner ? '' : ' empty'}`}
         onClick={toggle}
         aria-haspopup="listbox"
         aria-expanded={Boolean(anchor)}
         aria-label={`Owner: ${owner?.name ?? 'none'}. Change owner`}
       >
-        {owner?.name ?? ''}
+        {owner && (
+          <>
+            <Avatar name={owner.name} color={owner.color} />
+            <span className="truncate">{owner.name}</span>
+          </>
+        )}
       </button>
       <LabelPicker
         anchor={anchor}
@@ -120,7 +143,7 @@ export function DateCell({ task, field }: { task: Task; field: 'startDate' | 'du
   const { settings } = useDb();
   const tone = field === 'dueDate' ? dueTone(task, isDone(settings, task)) : null;
   return (
-    <div className="cell cell-date">
+    <div className={`cell cell-date ${field === 'dueDate' ? 'cell-due' : 'cell-start'}${task[field] ? '' : ' is-empty'}`}>
       <DateButton
         value={task[field]}
         onChange={(v) => updateTask(task.id, field === 'dueDate' ? { dueDate: v } : { startDate: v })}
@@ -143,7 +166,7 @@ export function TaskBadges({ task }: { task: Task }) {
         </span>
       )}
       {task.notes.trim() && (
-        <span className="badge" title="Has notes">
+        <span className="badge badge-notes" title="Has notes">
           <StickyNote size={13} aria-label="Has notes" />
         </span>
       )}
@@ -179,7 +202,13 @@ export function TaskTitleCell({ task }: { task: Task }) {
         label="task name"
       />
       <TaskBadges task={task} />
-      {task.tags.length > 0 && <span className="row-tags">{task.tags.map((tag) => `#${tag}`).join('  ')}</span>}
+      {task.tags.length > 0 && (
+        <span className="row-tags">
+          {task.tags.map((t) => (
+            <span key={t}>#{t}</span>
+          ))}
+        </span>
+      )}
       <button type="button" className="open-btn" onClick={() => openTask(task.id)} aria-label={`Open ${task.title}`}>
         <Maximize2 size={13} aria-hidden="true" />
         <span>Open</span>
@@ -217,7 +246,7 @@ export function TaskLine({
   const progress = effectiveProgress(settings, task);
   const tone = dueTone(task, done);
   return (
-    <div className={`task-line${done ? ' is-done' : ''}`}>
+    <div className={`task-line${done ? ' is-done' : ''}`} style={project ? ({ '--stop': fillOf(project.color) } as CSSProperties) : undefined}>
       <CheckCircle
         checked={done}
         onChange={(v) => setTaskDone(task.id, v)}
@@ -228,10 +257,10 @@ export function TaskLine({
       </button>
       <span className="task-line-meta">
         {showProject && project && <ProjectChip project={project} />}
-        <Pill color={status.color} className="sm">
+        <Pill color={status.color} className={`sm ${status.kind ?? 'todo'}`}>
           {status.name}
         </Pill>
-        <span className="task-line-progress">
+        <span className={`task-line-progress${progress > 0 && !done ? '' : ' rest'}`}>
           <ProgressBar value={progress} size="sm" label={`Progress of ${task.title}`} />
           <span className="num">{progress}%</span>
         </span>

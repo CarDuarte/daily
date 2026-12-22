@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { BookmarkPlus, Check, ChevronDown, Search, X } from 'lucide-react';
 import { saveView, toast } from '../actions';
-import { countFilters, type Due, type Facet, type Filter, isFiltering, NONE, plain, readFilter, writeFilter } from '../lib/filter';
+import { countFilters, type Due, type Facet, type Filter, isFiltering, matcher, NONE, plain, readFilter, writeFilter } from '../lib/filter';
 import { byOrder } from '../lib/logic';
 import { useQuery } from '../router';
 import { useDb } from '../state';
@@ -14,6 +14,9 @@ interface Option {
   color?: string;
   count: number;
 }
+
+/** Lists longer than this get a field to search them. */
+const MANY = 9;
 
 const NAMES: Record<Facet, string> = { status: 'Status', priority: 'Priority', owner: 'Owner', tag: 'Tag', project: 'Project' };
 const DUE_NAMES: Record<Due, string> = { overdue: 'Overdue', today: 'Due today', week: 'Due in 7 days', none: 'No due date' };
@@ -50,11 +53,31 @@ function optionsOf(facet: Facet, db: DB, tasks: Task[]): Option[] {
   }
 }
 
+function dueOptions(db: DB, tasks: Task[]): Option[] {
+  return Object.entries(DUE_NAMES).map(([value, label]) => {
+    const fits = matcher({ ...readFilter(''), due: value as Due }, db.settings);
+    return { value, label, count: tasks.filter(fits).length };
+  });
+}
+
 /**
  * Filters for a list of tasks, kept in the page's address. `tasks` are the ones to choose from
  * and `projectId` is set on a board, so a saved view remembers which project it was about.
  */
-export function FilterBar({ tasks, facets, projectId, extra = '' }: { tasks: Task[]; facets: Facet[]; projectId?: string; extra?: string }) {
+export function FilterBar({
+  tasks,
+  facets,
+  projectId,
+  extra = '',
+  children,
+}: {
+  tasks: Task[];
+  facets: Facet[];
+  projectId?: string;
+  extra?: string;
+  /** More controls for the same row, such as the sort order. */
+  children?: ReactNode;
+}) {
   const db = useDb();
   const [query, setQuery] = useQuery();
   const filter = useMemo(() => readFilter(query), [query]);
@@ -71,14 +94,12 @@ export function FilterBar({ tasks, facets, projectId, extra = '' }: { tasks: Tas
         {facets.map((facet) => (
           <FacetButton key={facet} name={NAMES[facet]} options={() => optionsOf(facet, db, tasks)} picked={filter.picked[facet]} onPick={(values) => pick(facet, values)} />
         ))}
-        <select className={`select sm facet-select${filter.due ? ' on' : ''}`} value={filter.due ?? ''} onChange={(e) => set({ due: (e.target.value || null) as Due | null })} aria-label="Due date">
-          <option value="">Any due date</option>
-          {Object.entries(DUE_NAMES).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <FacetButton
+          name="Due"
+          options={() => dueOptions(db, tasks)}
+          picked={filter.due ? [filter.due] : []}
+          onPick={(values) => set({ due: (values.find((v) => v !== filter.due) as Due) ?? null })}
+        />
         {filter.idle && (
           <button type="button" className="btn sm facet on" onClick={() => set({ idle: null })}>
             Untouched for {filter.idle} days <X size={13} aria-label="Remove" />
@@ -90,6 +111,7 @@ export function FilterBar({ tasks, facets, projectId, extra = '' }: { tasks: Tas
           </button>
         )}
         {countFilters(filter) > 0 && <SaveView query={[query, projectId && `project=${projectId}`, extra].filter(Boolean).join('&')} />}
+        {children}
       </div>
     </>
   );
@@ -105,7 +127,7 @@ function FacetButton({ name, options, picked, onPick }: { name: string; options:
         <span className="truncate">{shown.length > 1 ? `${shown[0]} +${shown.length - 1}` : shown[0] ?? name}</span>
         <ChevronDown size={13} aria-hidden="true" />
       </button>
-      <Popover anchor={pop.anchor} onClose={pop.close} label={`Filter by ${name.toLowerCase()}`} className="facet-pop">
+      <Popover anchor={pop.anchor} onClose={pop.close} label={`Filter by ${name.toLowerCase()}`} className={`facet-pop ${all.length > MANY ? 'top-sheet' : 'sheet'}`}>
         <OptionList options={all} picked={picked} onPick={onPick} name={name} />
       </Popover>
     </>
@@ -118,7 +140,7 @@ function OptionList({ options, picked, onPick, name }: { options: Option[]; pick
   const toggle = (value: string) => onPick(picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value]);
   return (
     <div className="option-list">
-      {options.length > 9 && <input className="input sm" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={`Find a ${name.toLowerCase()}`} aria-label={`Find a ${name.toLowerCase()}`} />}
+      {options.length > MANY && <input className="input sm" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={`Find a ${name.toLowerCase()}`} aria-label={`Find a ${name.toLowerCase()}`} />}
       <ul>
         {shown.map((o) => (
           <li key={o.value}>
@@ -146,7 +168,7 @@ function SaveView({ query }: { query: string }) {
       <button type="button" className="btn ghost sm" onClick={pop.toggle} aria-expanded={Boolean(pop.anchor)}>
         <BookmarkPlus size={14} aria-hidden="true" /> Save view
       </button>
-      <Popover anchor={pop.anchor} onClose={pop.close} label="Save this view">
+      <Popover anchor={pop.anchor} onClose={pop.close} label="Save this view" className="top-sheet">
         <form
           className="form compact"
           onSubmit={(e) => {

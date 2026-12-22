@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
-import { colorName, fillOf, IDENTITY_COLORS, inkOf } from '../lib/colors';
+import { colorName, fillOf, IDENTITY_COLORS, inkOf, toneOf } from '../lib/colors';
 import { formatRelative } from '../lib/dates';
 import { clampProgress } from '../lib/logic';
 import type { Label } from '../types';
@@ -449,7 +449,7 @@ export function ProgressSlider({ value, onCommit, label = 'Progress' }: { value:
   }, [commitRef, valueRef]);
 
   return (
-    <div className={`slider${local >= 100 ? ' complete' : ''}`}>
+    <div className={`slider${local >= 100 ? ' complete' : local <= 0 ? ' zero' : ''}`}>
       <input
         ref={ref}
         type="range"
@@ -471,8 +471,34 @@ export function ProgressSlider({ value, onCommit, label = 'Progress' }: { value:
 
 export function Pill({ color, children, className = '' }: { color: string; children: ReactNode; className?: string }) {
   return (
-    <span className={`pill ${className}`} style={{ background: fillOf(color), color: inkOf(color) }}>
+    <span className={`pill ${className}`} style={toneOf(color)}>
       {children}
+    </span>
+  );
+}
+
+/** The colored mark in front of a label. For statuses its shape tells the kind: open, moving or done. */
+export function ToneDot({ kind }: { kind?: Label['kind'] }) {
+  return <span className={`tone-dot${kind ? ` ${kind}` : ''}`} aria-hidden="true" />;
+}
+
+/** Signal bars for a priority: more bars means more urgent, so the order doesn't depend on color. */
+export function LevelBars({ rank, total }: { rank: number; total: number }) {
+  const filled = total < 2 ? 4 : Math.round(4 - (rank / (total - 1)) * 3);
+  return (
+    <svg className="level" width={15} height={12} viewBox="0 0 15 12" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => (
+        <rect key={i} x={i * 4} y={9 - i * 3} width={3} height={3 + i * 3} rx={0.75} className={i < filled ? 'on' : undefined} />
+      ))}
+    </svg>
+  );
+}
+
+/** A person's initial on their color. Always shown next to the name, so it's hidden from screen readers. */
+export function Avatar({ name, color }: { name: string; color: string }) {
+  return (
+    <span className="avatar" style={toneOf(color)} aria-hidden="true">
+      {[...name.trim()][0]?.toUpperCase() ?? '?'}
     </span>
   );
 }
@@ -502,14 +528,15 @@ export function LabelPicker({
             role="option"
             aria-selected={l.id === value}
             className="label-option"
-            style={{ background: fillOf(l.color), color: inkOf(l.color) }}
+            style={toneOf(l.color)}
             onClick={() => {
               onClose();
               onPick(l.id);
             }}
           >
-            {l.name}
-            {l.id === value && <Check size={14} strokeWidth={3} />}
+            <ToneDot kind={l.kind} />
+            <span className="grow truncate">{l.name}</span>
+            {l.id === value && <Check size={16} strokeWidth={2.6} aria-hidden="true" />}
           </button>
         ))}
         {noneLabel && (
@@ -678,6 +705,17 @@ export function Segmented<T extends string>({
 
 export function Dot({ color, size = 10 }: { color: string; size?: number }) {
   return <span className="dot" aria-hidden="true" style={{ background: fillOf(color), width: size, height: size }} />;
+}
+
+/** The Daily mark: a check drawn as a line on a transit map, with the current stop at its end. */
+export function BrandMark({ size = 30 }: { size?: number }) {
+  return (
+    <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill="#0c6e80" />
+      <path d="M7.5 16.5 13.5 22.5 23.5 12.5" fill="none" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="23.5" cy="11" r="4.6" fill="#f6c545" stroke="#0c6e80" strokeWidth="2.2" />
+    </svg>
+  );
 }
 
 export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {

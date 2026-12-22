@@ -2,10 +2,10 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, Check, ChevronDown, FolderInput, Sun, Tag, Trash2, X } from 'lucide-react';
-import { deleteTasks, moveTasks, select, updateTasks } from '../actions';
+import { deleteTasks, moveTasks, select, stopSelecting, updateTasks } from '../actions';
 import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { byOrder } from '../lib/logic';
-import { selectionAtom, useAtom, useDb } from '../state';
+import { selectingAtom, selectionAtom, useAtom, useDb } from '../state';
 import type { Label, Task } from '../types';
 import { LabelPicker, Popover, useAnchor, useEscape } from './ui';
 
@@ -14,6 +14,7 @@ const OrderContext = createContext<string[]>([]);
 let lastPicked: string | null = null;
 
 export function Selectable({ ids, children }: { ids: string[]; children: ReactNode }) {
+  const selecting = useAtom(selectingAtom);
   // Leaving the page or filtering a task away also takes it out of the selection.
   const key = ids.join();
   useEffect(() => {
@@ -21,8 +22,12 @@ export function Selectable({ ids, children }: { ids: string[]; children: ReactNo
     const kept = [...selectionAtom.get()].filter((id) => visible.has(id));
     if (kept.length !== selectionAtom.get().size) select(kept);
   }, [key]);
-  useEffect(() => () => select(), []);
-  return <OrderContext.Provider value={ids}>{children}</OrderContext.Provider>;
+  useEffect(() => stopSelecting, []);
+  return (
+    <OrderContext.Provider value={ids}>
+      <div className={selecting ? 'selecting' : undefined}>{children}</div>
+    </OrderContext.Provider>
+  );
 }
 
 export function SelectBox({ task }: { task: Task }) {
@@ -62,22 +67,30 @@ export function SelectBox({ task }: { task: Task }) {
   );
 }
 
-/** Selects or clears a whole section of a list. */
-export function SelectAll({ ids, label }: { ids: string[]; label: string }) {
+/** Selects or clears a whole section of a list. Shows when you point at the section or have a selection. */
+export function SelectAll({ ids, name }: { ids: string[]; name: string }) {
   const selection = useAtom(selectionAtom);
+  const selecting = useAtom(selectingAtom);
   if (!ids.length) return null;
-  const count = ids.filter((id) => selection.has(id)).length;
+  const all = ids.every((id) => selection.has(id));
   return (
     <button
       type="button"
-      role="checkbox"
-      aria-checked={count === 0 ? false : count === ids.length ? true : 'mixed'}
-      aria-label={label}
-      title={label}
-      className={`select-box${selection.size ? ' shown' : ''}`}
-      onClick={() => select(count === ids.length ? [...selection].filter((id) => !ids.includes(id)) : [...selection, ...ids])}
+      className={`btn ghost sm select-all${selection.size || selecting ? ' shown' : ''}`}
+      aria-label={`${all ? 'Deselect' : 'Select'} all in ${name}`}
+      onClick={() => select(all ? [...selection].filter((id) => !ids.includes(id)) : [...selection, ...ids])}
     >
-      {count > 0 && (count === ids.length ? <Check size={12} strokeWidth={3.4} aria-hidden="true" /> : <span className="dash" aria-hidden="true" />)}
+      {all ? 'Deselect all' : 'Select all'}
+    </button>
+  );
+}
+
+/** Phones have no room for checkboxes, so there this turns the tasks' own circles into them. */
+export function SelectToggle() {
+  const selecting = useAtom(selectingAtom);
+  return (
+    <button type="button" className="btn select-toggle" aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : selectingAtom.set(true))}>
+      {selecting ? 'Done' : 'Select'}
     </button>
   );
 }
@@ -85,7 +98,7 @@ export function SelectAll({ ids, label }: { ids: string[]; label: string }) {
 export function BulkBar() {
   const db = useDb();
   const selection = useAtom(selectionAtom);
-  useEscape(() => select(), selection.size > 0);
+  useEscape(stopSelecting, selection.size > 0);
   const tasks = useMemo(() => db.tasks.filter((t) => selection.has(t.id)), [db.tasks, selection]);
   if (!tasks.length) return null;
   const { settings } = db;
@@ -108,7 +121,7 @@ export function BulkBar() {
       <button type="button" className="btn sm danger-ghost" onClick={() => deleteTasks(ids)}>
         <Trash2 size={14} aria-hidden="true" /> Delete
       </button>
-      <button type="button" className="icon-btn sm" onClick={() => select()} aria-label="Clear the selection">
+      <button type="button" className="icon-btn sm" onClick={stopSelecting} aria-label="Clear the selection">
         <X size={16} />
       </button>
     </div>
@@ -177,7 +190,7 @@ function BulkTags({ tasks }: { tasks: Task[] }) {
       <button type="button" className="btn sm" onClick={pop.toggle} aria-expanded={Boolean(pop.anchor)}>
         <Tag size={14} aria-hidden="true" /> Tags
       </button>
-      <Popover anchor={pop.anchor} onClose={pop.close} label="Tags">
+      <Popover anchor={pop.anchor} onClose={pop.close} label="Tags" className="top-sheet">
         <form
           className="form compact"
           onSubmit={(e) => {

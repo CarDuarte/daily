@@ -3,15 +3,28 @@
 .settings-page .card {
   max-width: 860px;
   margin-bottom: 16px;
+  padding: 24px 26px;
 }
 
 .settings-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
+.settings-section h2 {
+  font-size: 18px;
+}
+
 .settings-section h2:not(:first-child) {
-  margin-top: 14px;
+  margin-top: 18px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-section > .muted.small {
+  max-width: 640px;
+  line-height: 1.55;
 }
 
 .setting-row {
@@ -20,13 +33,26 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 10px 0;
+  padding: 14px 0;
+}
+
+.setting-row + .setting-row {
   border-top: 1px solid var(--border);
+}
+
+.setting-row:last-child {
+  padding-bottom: 4px;
 }
 
 .setting-row > div:first-child {
   min-width: 220px;
   flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.setting-row .small {
+  margin-top: 2px;
+  line-height: 1.5;
 }
 
 .settings-actions {
@@ -42,14 +68,15 @@
 
 .label-editor {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   justify-items: start;
+  margin-top: 6px;
 }
 
 .label-edit-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   flex-wrap: wrap;
 }
@@ -57,9 +84,16 @@
 .label-edit-row .input {
   flex: 1 1 160px;
   max-width: 260px;
-  height: 32px;
+}
+
+.label-edit-row .select.sm {
+  height: 36px;
 }
 
 .label-preview {
-  width: 140px;
+  width: 150px;
+}
+
+.label-editor > .btn {
+  margin-left: -10px;
 }

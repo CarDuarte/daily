@@ -39,7 +39,7 @@ export function NotificationBell() {
         <Bell size={18} />
         {unread.length > 0 && <span className="bell-count">{unread.length > 99 ? '99+' : unread.length}</span>}
       </button>
-      <Popover anchor={pop.anchor} onClose={pop.close} align="end" className="inbox" label="Notifications">
+      <Popover anchor={pop.anchor} onClose={pop.close} align="end" className="inbox sheet" label="Notifications">
         <header className="inbox-head">
           <h2>Notifications</h2>
           {unread.length > 0 ? (

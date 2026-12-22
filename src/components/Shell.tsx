@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   Bookmark,
-  Check,
   ClipboardList,
+  Ellipsis,
   FolderKanban,
   House,
   ListTodo,
@@ -16,17 +16,18 @@ import {
   X,
 } from 'lucide-react';
 import { deleteView, discardTimer, logout, openNewProject, startTimer, stopTimer, toast } from '../actions';
+import { toneOf } from '../lib/colors';
 import { diffDays, formatClock, formatDate, formatMinutes, formatRelativeInline, todayKey } from '../lib/dates';
 import { matcher, readFilter } from '../lib/filter';
 import { byOrder, isDone, projectProgress } from '../lib/logic';
 import { isMine } from '../lib/people';
-import { hrefOf, type Route, useQuery } from '../router';
+import { hrefOf, type Route, useQuery, useRoute } from '../router';
 import { sessionAtom, useAtom, useDb, useMe } from '../state';
 import { PrivateMark } from './Accounts';
 import { NotificationBell, SyncStatus } from './Notifications';
 import { GlobalSearch } from './Search';
 import { quickAddHere } from './Shortcuts';
-import { Popover, useAnchor, useLocalState, useNow } from './ui';
+import { BrandMark, Popover, useAnchor, useLocalState, useNow } from './ui';
 
 function sameRoute(a: Route, b: Route): boolean {
   if (a.page !== b.page) return false;
@@ -34,9 +35,18 @@ function sameRoute(a: Route, b: Route): boolean {
   return true;
 }
 
-export function Sidebar({ route, open }: { route: Route; open: boolean }) {
+interface NavItem {
+  route: Route;
+  label: string;
+  icon: typeof House;
+  count?: number;
+  alert?: boolean;
+  countLabel?: string;
+}
+
+/** The main pages with their counts, for the sidebar and the tab bar on phones. */
+function useNavItems(): NavItem[] {
   const db = useDb();
-  const session = useAtom(sessionAtom);
   const me = useMe();
   const { settings } = db;
   const today = todayKey();
@@ -45,24 +55,37 @@ export function Sidebar({ route, open }: { route: Route; open: boolean }) {
   const overdue = db.tasks.filter(
     (t) => t.dueDate && t.dueDate < today && !isDone(settings, t) && visibleProjectIds.has(t.projectId) && isMine(settings, t, me.id),
   ).length;
-  const projects = db.projects
-    .filter((p) => p.status === 'active' || p.status === 'on_hold')
-    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || byOrder(a, b));
-
-  const items: { route: Route; label: string; icon: typeof House; count?: number; alert?: boolean; countLabel?: string }[] = [
+  return [
     { route: { page: 'home' }, label: 'Home', icon: House },
     { route: { page: 'today', date: null }, label: 'Today', icon: Sun, count: plannedOpen, countLabel: 'open tasks planned today' },
     { route: { page: 'work' }, label: 'My work', icon: ListTodo, count: overdue, alert: true, countLabel: 'overdue tasks' },
     { route: { page: 'projects' }, label: 'Projects', icon: FolderKanban },
     { route: { page: 'report' }, label: 'Report', icon: ClipboardList },
   ];
+}
+
+function NavCount({ item }: { item: NavItem }) {
+  if (!item.count) return null;
+  return (
+    <span className={`nav-count${item.alert ? ' alert' : ''}`} aria-label={`${item.count} ${item.countLabel}`}>
+      {item.count}
+    </span>
+  );
+}
+
+export function Sidebar({ route, open }: { route: Route; open: boolean }) {
+  const db = useDb();
+  const session = useAtom(sessionAtom);
+  const { settings } = db;
+  const items = useNavItems();
+  const projects = db.projects
+    .filter((p) => p.status === 'active' || p.status === 'on_hold')
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || byOrder(a, b));
 
   return (
     <nav className={`sidebar${open ? ' open' : ''}`} aria-label="Main">
       <a className="brand" href="#/">
-        <span className="brand-mark" aria-hidden="true">
-          <Check size={15} strokeWidth={3.2} />
-        </span>
+        <BrandMark />
         Daily
       </a>
       <ul className="nav">
@@ -73,11 +96,7 @@ export function Sidebar({ route, open }: { route: Route; open: boolean }) {
               <a href={hrefOf(item.route)} className={`nav-item${current ? ' active' : ''}`} aria-current={current ? 'page' : undefined}>
                 <item.icon size={18} aria-hidden="true" />
                 <span className="grow">{item.label}</span>
-                {item.count ? (
-                  <span className={`nav-count${item.alert ? ' alert' : ''}`} aria-label={`${item.count} ${item.countLabel}`}>
-                    {item.count}
-                  </span>
-                ) : null}
+                <NavCount item={item} />
               </a>
             </li>
           );
@@ -100,6 +119,7 @@ export function Sidebar({ route, open }: { route: Route; open: boolean }) {
               <a
                 href={hrefOf({ page: 'project', id: p.id })}
                 className={`nav-item${current ? ' active' : ''}`}
+                style={toneOf(p.color)}
                 aria-current={current ? 'page' : undefined}
               >
                 <span className="nav-icon" aria-hidden="true">
@@ -177,21 +197,53 @@ function Views({ route }: { route: Route }) {
 
 export function TopBar({ onMenu }: { onMenu: () => void }) {
   return (
-    <header className="topbar">
-      <button type="button" className="icon-btn menu-btn" onClick={onMenu} aria-label="Open menu">
-        <MenuIcon size={20} />
-      </button>
-      <GlobalSearch />
-      <div className="topbar-right">
-        <SyncStatus />
-        <button type="button" className="btn primary add-btn" onClick={quickAddHere} title="New task (N)">
-          <Plus size={16} aria-hidden="true" />
-          <span className="wide-only">New task</span>
+    <>
+      <header className="topbar">
+        <button type="button" className="icon-btn menu-btn" onClick={onMenu} aria-label="Open menu">
+          <MenuIcon size={20} />
         </button>
-        <TimerWidget />
-        <NotificationBell />
-      </div>
-    </header>
+        <GlobalSearch />
+        <div className="topbar-right">
+          <SyncStatus />
+          <button type="button" className="btn primary fab" onClick={quickAddHere} title="New task (N)">
+            <Plus size={16} aria-hidden="true" /> New task
+          </button>
+          <TimerWidget />
+          <NotificationBell />
+        </div>
+      </header>
+      <TabBar onMore={onMenu} />
+    </>
+  );
+}
+
+/** The main pages at the bottom of the screen on phones; "More" opens the sidebar with projects and settings. */
+function TabBar({ onMore }: { onMore: () => void }) {
+  const route = useRoute();
+  const items = useNavItems().slice(0, 4);
+  return (
+    <nav className="tabbar" aria-label="Pages">
+      {items.map((item) => {
+        const current = sameRoute(item.route, route);
+        const inside = item.route.page === 'projects' && route.page === 'project';
+        return (
+          <a
+            key={item.label}
+            href={hrefOf(item.route)}
+            className={`tab${current || inside ? ' active' : ''}`}
+            aria-current={current ? 'page' : undefined}
+          >
+            <item.icon size={22} aria-hidden="true" />
+            <span>{item.label}</span>
+            <NavCount item={item} />
+          </a>
+        );
+      })}
+      <button type="button" className={`tab tab-more${route.page === 'settings' || route.page === 'report' ? ' active' : ''}`} onClick={onMore}>
+        <Ellipsis size={22} aria-hidden="true" />
+        <span>More</span>
+      </button>
+    </nav>
   );
 }
 

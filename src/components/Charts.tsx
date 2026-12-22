@@ -164,7 +164,7 @@ export function ColumnChart({
             const showLabel = (data.length - 1 - i) % labelEvery === 0;
             return (
               <g key={d.key}>
-                {h > 0 && <path d={columnPath(cx - barWidth / 2, baseline - h, barWidth, h)} className={`column${active === i ? ' active' : ''}`} />}
+                {h > 0 && <path d={columnPath(cx - barWidth / 2, baseline - h, barWidth, h)} className={`column${d.key === highlightKey ? ' now' : ''}${active === i ? ' active' : ''}`} />}
                 {d.key === highlightKey && d.value > 0 && active !== i && (
                   <text x={cx} y={baseline - h - 6} textAnchor="middle" className="direct-label" aria-hidden="true">
                     {formatValue(d.value)}

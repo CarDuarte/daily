@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight, ListTodo } from 'lucide-react';
 import { FilterBar, NoMatches } from '../components/FilterBar';
-import { BulkBar, Selectable, SelectAll } from '../components/Selection';
+import { BulkBar, Selectable, SelectAll, SelectToggle } from '../components/Selection';
 import { DateCell, OwnerCell, PriorityCell, ProgressCell, ProjectChip, StatusCell, TaskTitleCell } from '../components/TaskCells';
 import { Dot, EmptyState, Segmented, useLocalState } from '../components/ui';
+import { fillOf } from '../lib/colors';
 import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { isFiltering, matcher, readFilter, setParam, writeFilter } from '../lib/filter';
 import { byOrder, isDone, priorityRank, statusOf } from '../lib/logic';
@@ -13,11 +14,11 @@ import { useDb, useMe } from '../state';
 import type { DB, Task } from '../types';
 
 const GROUPINGS = [
-  { value: 'due', label: 'Due date' },
-  { value: 'project', label: 'Project' },
-  { value: 'status', label: 'Status' },
-  { value: 'priority', label: 'Priority' },
-  { value: 'owner', label: 'Owner' },
+  { value: 'due', label: 'By due date' },
+  { value: 'project', label: 'By project' },
+  { value: 'status', label: 'By status' },
+  { value: 'priority', label: 'By priority' },
+  { value: 'owner', label: 'By owner' },
 ] as const;
 type GroupBy = (typeof GROUPINGS)[number]['value'];
 
@@ -79,23 +80,22 @@ export function MyWorkPage() {
       <div className="toolbar">
         <FilterBar tasks={visible} facets={['status', 'priority', 'owner', 'tag', 'project']} extra={params.has('group') ? '' : `group=${groupBy}`} />
         <span className="spacer" />
-        <label className="inline-field">
-          Group by
-          <select
-            className="select sm"
-            value={groupBy}
-            onChange={(e) => {
-              setUsualGrouping(e.target.value as GroupBy);
-              setQuery(setParam(query, 'group', null));
-            }}
-          >
-            {GROUPINGS.map((g) => (
-              <option key={g.value} value={g.value}>
-                {g.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectToggle />
+        <select
+          className="select sm"
+          value={groupBy}
+          aria-label="Group tasks"
+          onChange={(e) => {
+            setUsualGrouping(e.target.value as GroupBy);
+            setQuery(setParam(query, 'group', null));
+          }}
+        >
+          {GROUPINGS.map((g) => (
+            <option key={g.value} value={g.value}>
+              {g.label}
+            </option>
+          ))}
+        </select>
         <label className="toggle">
           <input type="checkbox" checked={showDone} onChange={(e) => setQuery(setParam(query, 'done', e.target.checked ? '1' : null))} />
           Show done
@@ -116,7 +116,11 @@ export function MyWorkPage() {
             {sections.map((section) => {
               const isCollapsed = collapsed.has(section.key);
               return (
-                <section key={section.key} className={`work-section${section.key === 'overdue' ? ' overdue' : ''}`}>
+                <section
+                  key={section.key}
+                  className={`work-section${section.key === 'overdue' ? ' overdue' : ''}`}
+                  style={section.color ? ({ '--line': fillOf(section.color) } as CSSProperties) : undefined}
+                >
                   <h2 className="work-head">
                     <button type="button" className="work-toggle" aria-expanded={!isCollapsed} onClick={() => toggle(section.key)}>
                       {isCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
@@ -124,20 +128,18 @@ export function MyWorkPage() {
                       {section.title}
                       <span className="count">{section.tasks.length}</span>
                     </button>
+                    {!isCollapsed && <SelectAll ids={section.tasks.map((t) => t.id)} name={section.title} />}
                   </h2>
                   {!isCollapsed && (
                     <div className="table work-table">
                       <div className="wrow thead">
-                        <div className="cell cell-title">
-                          <SelectAll ids={section.tasks.map((t) => t.id)} label={`Select all in ${section.title}`} />
-                          Task
-                        </div>
-                        <div className="cell">Project</div>
-                        <div className="cell center">Status</div>
-                        <div className="cell center">Priority</div>
-                        <div className="cell center">Owner</div>
-                        <div className="cell center">Progress</div>
-                        <div className="cell center">Due</div>
+                        <div className="cell cell-name">Task</div>
+                        <div className="cell cell-project">Project</div>
+                        <div className="cell center cell-status">Status</div>
+                        <div className="cell center cell-priority">Priority</div>
+                        <div className="cell center cell-owner">Owner</div>
+                        <div className="cell center cell-progress">Progress</div>
+                        <div className="cell center cell-due">Due</div>
                       </div>
                       {section.tasks.map((t) => (
                         <WorkRow key={t.id} task={t} />
@@ -159,7 +161,10 @@ function WorkRow({ task }: { task: Task }) {
   const db = useDb();
   const project = db.projects.find((p) => p.id === task.projectId);
   return (
-    <div className="wrow">
+    <div
+      className={`wrow work-row${isDone(db.settings, task) ? ' is-done' : ''}`}
+      style={project ? ({ '--stop': fillOf(project.color) } as CSSProperties) : undefined}
+    >
       <TaskTitleCell task={task} />
       <div className="cell cell-project">{project && <ProjectChip project={project} />}</div>
       <StatusCell task={task} />

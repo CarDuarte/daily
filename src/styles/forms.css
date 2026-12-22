@@ -2,23 +2,25 @@
 
 .form {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 
 .form.compact {
-  padding: 14px;
-  gap: 10px;
+  padding: 16px;
+  gap: 12px;
 }
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
 }
 
 .field > span:first-child {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
@@ -46,23 +48,22 @@
 }
 
 .icon-picks {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 4px;
   margin-top: -6px;
 }
 
 .icon-pick {
-  width: 32px;
-  height: 32px;
+  height: 38px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .icon-pick:hover {
-  background: var(--surface-2);
+  background: var(--surface-3);
 }
 
 .icon-pick.selected {
@@ -73,7 +74,7 @@
 .add-row {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
 .add-row .input {
@@ -83,19 +84,23 @@
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  max-width: 320px;
+  gap: 8px;
+  max-width: 340px;
 }
 
 .swatch {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex: none;
   border: 0;
-  border-radius: 6px;
+  border-radius: 50%;
+}
+
+.swatch:hover {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--border-strong);
 }
 
 .swatch.selected {

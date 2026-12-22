@@ -75,6 +75,8 @@ export const shortcutsAtom = atom(false);
 export const automationsAtom = atom<string | null>(null);
 /** Tasks ticked in a list, for changing them together. */
 export const selectionAtom = atom<ReadonlySet<string>>(new Set());
+/** On a phone, whether tapping a task selects it instead of opening it. */
+export const selectingAtom = atom(false);
 
 /** Who is signed in. On your own computer that is always the same, nameless owner. */
 export function useMe(): User {

@@ -1,19 +1,24 @@
 /* ========================================================================== Buttons & inputs */
 
 .btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   text-decoration: none;
+}
+
+.btn svg {
+  flex: none;
 }
 
 a.btn:hover {
@@ -21,7 +26,12 @@ a.btn:hover {
 }
 
 .btn:hover:not(:disabled) {
+  border-color: var(--ink-3);
   background: var(--surface-2);
+}
+
+.btn:active:not(:disabled) {
+  background: var(--surface-3);
 }
 
 .btn:disabled {
@@ -30,18 +40,25 @@ a.btn:hover {
 
 .btn.primary {
   background: var(--accent-btn);
-  border-color: var(--accent-btn);
+  border-color: transparent;
   color: #ffffff;
 }
 
-.btn.primary:hover:not(:disabled) {
+.btn.primary:hover:not(:disabled),
+.btn.primary:active:not(:disabled) {
   background: var(--accent-btn-hover);
+  border-color: transparent;
 }
 
 .btn.danger {
   background: var(--danger);
-  border-color: var(--danger);
+  border-color: transparent;
   color: #ffffff;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 86%, #000000);
+  border-color: transparent;
 }
 
 .btn.danger-ghost {
@@ -66,8 +83,8 @@ a.btn:hover {
 }
 
 .btn.sm {
-  height: 28px;
-  padding: 0 9px;
+  height: 30px;
+  padding: 0 10px;
   font-size: 13px;
 }
 
@@ -76,11 +93,12 @@ a.btn:hover {
 }
 
 .icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   flex: none;
   border: 0;
   border-radius: var(--radius-sm);
@@ -98,16 +116,18 @@ a.btn:hover {
 }
 
 .icon-btn.sm {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
 .icon-btn.star.on {
-  color: #c98500;
+  color: var(--now);
 }
 
 .icon-btn.star.on svg {
   fill: currentColor;
+  /* Marigold alone is faint on white; the outline keeps the star readable. */
+  stroke: color-mix(in srgb, var(--now) 62%, var(--ink));
 }
 
 .link-btn {
@@ -119,86 +139,155 @@ a.btn:hover {
 
 .link-btn:hover {
   text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .input,
 .select {
-  height: 34px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 11px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   min-width: 0;
 }
 
+.select {
+  padding-right: 6px;
+  text-overflow: ellipsis;
+}
+
+.select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+
 textarea.input,
 .autosave {
   height: auto;
-  padding: 8px 10px;
+  padding: 9px 11px;
   resize: vertical;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .input.sm,
 .select.sm {
-  height: 28px;
+  height: 30px;
   font-size: 13px;
-  padding: 0 8px;
+  padding: 0 9px;
 }
 
-.input:hover,
-.select:hover {
+.select.sm {
+  padding-right: 4px;
+}
+
+.input:hover:not(:disabled),
+.select:hover:not(:disabled) {
   border-color: var(--ink-3);
+}
+
+/* One focus style for every field: the border takes the accent and a soft ring follows it. */
+.input:focus,
+.select:focus,
+.autosave:focus,
+.search input:focus,
+.toolbar-search input:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 26%, transparent);
+}
+
+.input:disabled,
+.select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .input[aria-invalid='true'] {
   border-color: var(--danger);
 }
 
+.input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: 13.5px;
   color: var(--ink-2);
   cursor: pointer;
   user-select: none;
 }
 
+.toggle:hover {
+  color: var(--ink);
+}
+
 .toggle input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--accent-btn);
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 5px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.toggle input:checked {
+  border-color: var(--accent-btn);
+  background: var(--accent-btn);
+}
+
+.toggle input:checked::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(42deg);
+}
+
+@media (forced-colors: active) {
+  .toggle input {
+    appearance: auto;
+  }
 }
 
 .inline-field {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ink-2);
 }
 
 .segmented {
   display: inline-flex;
   flex-wrap: wrap;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--surface-3);
 }
 
 .segmented button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: var(--ink-2);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -210,15 +299,20 @@ textarea.input,
 .segmented button.active {
   background: var(--surface);
   color: var(--ink);
+  font-weight: 600;
   box-shadow: var(--shadow-1);
 }
 
+[data-theme='dark'] .segmented button.active {
+  background: color-mix(in srgb, var(--ink) 14%, var(--surface));
+}
+
 .kbd {
-  font: 11px var(--font);
+  font: 500 12px var(--font);
   color: var(--ink-3);
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 6px;
 }
 
 .dot {
