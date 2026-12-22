@@ -1,0 +1,137 @@
+// Settings, saved views, tags, automations and which person is which account.
+
+import { isDateBased } from '../lib/automations';
+import { CATEGORICAL } from '../lib/colors';
+import { todayKey } from '../lib/dates';
+import { newId } from '../lib/ids';
+import { automationDefaults, defaultStatusId, nextOrder } from '../lib/logic';
+import { labelsOf, prefsOf } from '../lib/wire';
+import type { Account, Automation, Changes, Label, SavedView, Settings } from '../types';
+import { commit, db, del, now, put, type Step, toastUndo } from './store';
+import { updateTasks } from './tasks';
+
+function settingsPuts(current: Settings, next: Settings): Changes['put'] {
+  const changed = (part: (s: Settings) => object) => JSON.stringify(part(current)) !== JSON.stringify(part(next));
+  return [
+    ...(changed(labelsOf) ? [put('meta', { id: 'settings', ...labelsOf(next) })] : []),
+    ...(changed(prefsOf) ? [put('meta', { id: 'prefs', ...prefsOf(next) })] : []),
+  ];
+}
+
+/** Saves settings; tasks using a removed status, priority or person fall back to a default (or none). */
+export function updateSettings(next: Settings, label = 'change settings'): Step | null {
+  const d = db();
+  const statusIds = new Set(next.statuses.map((s) => s.id));
+  const priorityIds = new Set(next.priorities.map((p) => p.id));
+  const personIds = new Set(next.people.map((p) => p.id));
+  const fallback = defaultStatusId(next);
+  const stamp = now();
+  const puts = settingsPuts(d.settings, next);
+  for (const t of d.tasks) {
+    const statusGone = !statusIds.has(t.statusId);
+    const priorityGone = t.priorityId !== null && !priorityIds.has(t.priorityId);
+    const ownerGone = t.ownerId !== null && !personIds.has(t.ownerId);
+    if (!statusGone && !priorityGone && !ownerGone) continue;
+    puts.push(
+      put('tasks', {
+        ...t,
+        statusId: statusGone ? fallback : t.statusId,
+        priorityId: priorityGone ? null : t.priorityId,
+        ownerId: ownerGone ? null : t.ownerId,
+        updatedAt: stamp,
+      }),
+    );
+  }
+  return commit({ put: puts, del: [] }, label);
+}
+
+const patchSettings = (patch: Partial<Settings>, label: string) => updateSettings({ ...db().settings, ...patch }, label);
+
+// ---------- saved views
+
+export function saveView(name: string, query: string): SavedView {
+  const view = { id: newId(), name, query };
+  patchSettings({ views: [...db().settings.views, view] }, 'save view');
+  return view;
+}
+
+export const renameView = (id: string, name: string) =>
+  patchSettings({ views: db().settings.views.map((v) => (v.id === id ? { ...v, name } : v)) }, 'rename view');
+
+export const deleteView = (id: string) =>
+  toastUndo('View removed.', patchSettings({ views: db().settings.views.filter((v) => v.id !== id) }, 'remove view'));
+
+// ---------- tags
+
+/** Renames a tag on every task and in automations; when the new name exists, the two become one. */
+export function renameTag(from: string, to: string) {
+  const d = db();
+  const stamp = now();
+  const swap = (tags: string[]) => [...new Set(tags.map((t) => (t === from ? to : t)))];
+  const inRule = <T extends object>(part: T): T => ('value' in part && part.value === from && isAboutTag(part) ? { ...part, value: to } : part);
+  const tasks = d.tasks.filter((t) => t.tags.includes(from)).map((t) => put('tasks', { ...t, tags: swap(t.tags), updatedAt: stamp }));
+  const rules = d.automations
+    .map((a) => ({ a, next: { ...a, when: inRule(a.when), if: a.if.map(inRule), then: a.then.map(inRule), updatedAt: stamp } }))
+    .filter(({ a, next }) => JSON.stringify([a.when, a.if, a.then]) !== JSON.stringify([next.when, next.if, next.then]))
+    .map(({ next }) => put('automations', next));
+  toastUndo(`#${from} is now #${to} on ${tasks.length} task${tasks.length === 1 ? '' : 's'}.`, commit({ put: [...tasks, ...rules], del: [] }, 'rename tag'));
+}
+
+const isAboutTag = (part: object) =>
+  ('on' in part && part.on === 'tag') || ('field' in part && part.field === 'tag') || ('do' in part && (part.do === 'add-tag' || part.do === 'remove-tag'));
+
+export function deleteTag(tag: string) {
+  const ids = db().tasks.filter((t) => t.tags.includes(tag)).map((t) => t.id);
+  toastUndo(`#${tag} removed from ${ids.length} task${ids.length === 1 ? '' : 's'}.`, updateTasks(ids, (t) => ({ tags: t.tags.filter((x) => x !== tag) }), 'remove tag'));
+}
+
+// ---------- people and accounts
+
+/** Says which person in the owner list an account is, or that none is. */
+export function linkAccount(accountId: string, personId: string | null) {
+  const people = db().settings.people.map((p) => {
+    if (p.id === personId) return { ...p, account: accountId };
+    return p.account === accountId ? { ...p, account: null } : p;
+  });
+  patchSettings({ people }, 'link person');
+}
+
+/** Adds someone to the owner list for an account. */
+export function addPersonFor({ id, name }: Pick<Account, 'id' | 'name'>) {
+  const { people } = db().settings;
+  const used = new Set(people.map((p) => p.color));
+  const color = CATEGORICAL.find((c) => !used.has(c)) ?? CATEGORICAL[people.length % CATEGORICAL.length];
+  patchSettings({ people: [...people.map((p) => (p.account === id ? { ...p, account: null } : p)), { id: newId(), name, color, account: id }] }, 'add person');
+}
+
+/** The person an account most likely is, going by name: the same one, or the same first name. */
+export function likelyPerson(people: Label[], name: string): Label | undefined {
+  const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  const free = people.filter((p) => !p.account);
+  return free.find((p) => plain(p.name) === plain(name)) ?? free.find((p) => plain(p.name).split(' ')[0] === plain(name).split(' ')[0]);
+}
+
+// ---------- automations
+
+export function saveAutomation(data: Partial<Automation> & Pick<Automation, 'when' | 'then'>): Automation {
+  const d = db();
+  const stamp = now();
+  const existing = d.automations.find((a) => a.id === data.id);
+  // Date-based rules begin with the next day: switching one on shouldn't change a pile of tasks at once.
+  const starts = data.enabled !== false && !existing?.enabled && isDateBased(data);
+  const automation: Automation = {
+    ...automationDefaults(),
+    order: nextOrder(d.automations),
+    createdAt: stamp,
+    ...existing,
+    ...data,
+    id: existing?.id ?? newId(),
+    checkedOn: starts ? todayKey() : existing?.checkedOn ?? null,
+    updatedAt: stamp,
+  };
+  commit({ put: [put('automations', automation)], del: [] }, existing ? 'edit automation' : 'add automation');
+  return automation;
+}
+
+export const deleteAutomation = (id: string) =>
+  toastUndo('Automation deleted.', commit({ put: [], del: [del('automations', id)] }, 'delete automation'));

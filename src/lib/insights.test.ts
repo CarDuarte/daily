@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import type { DB, Task } from '../types';
+import { matcher, readFilter } from './filter';
+import { finishedPerWeek, linksIn, needsAttention, suggestForToday } from './insights';
+import { buildSeed, projectDefaults, taskDefaults } from './logic';
+import { buildReport, rangeOf, toHtml, toMarkdown } from './report';
+
+const TODAY = '2026-11-03'; // a Tuesday
+const seed = buildSeed(TODAY);
+const at = (day: string) => `${day}T12:00:00.000Z`;
+
+function setup(tasks: Partial<Task>[]): DB {
+  const settings = {
+    ...seed.settings,
+    people: [{ id: 'ana', name: 'Ana', color: 'blue', account: 'me' }, { id: 'ben', name: 'Ben', color: 'red', account: 'other' }],
+  };
+  const project = (id: string, order: number, status: 'active' | 'archived' = 'active') => ({ ...projectDefaults(), id, name: id.toUpperCase(), status, order, createdAt: '', updatedAt: '' });
+  return {
+    ...seed,
+    settings,
+    projects: [project('web', 0), project('net', 1), project('old', 2, 'archived')],
+    tasks: tasks.map((t, i) => ({
+      ...taskDefaults(settings), id: `t${i}`, title: `T${i}`, projectId: 'web', groupId: 'g', order: i, createdAt: at('2026-10-01'), updatedAt: at('2026-11-02'), ...t,
+    })),
+    activities: [],
+  };
+}
+const done = (completed: string, extra: Partial<Task> = {}): Partial<Task> => ({ statusId: 'done', progress: 100, completedAt: at(completed), ...extra });
+
+describe('suggestions for today', () => {
+  it('put what is urgent first and say why', () => {
+    const db = setup([
+      { title: 'someday' },
+      { title: 'soon', dueDate: '2026-11-05' },
+      { title: 'critical', priorityId: 'critical' },
+      { title: 'both', dueDate: '2026-11-04', priorityId: 'high' },
+      { title: 'forgotten', statusId: 'working', updatedAt: at('2026-10-14') },
+    ]);
+    expect(suggestForToday(db, 'me', TODAY).map((s) => [s.task.title, ...s.reasons])).toEqual([
+      ['both', 'Due tomorrow', 'High priority'],
+      ['soon', 'Due Nov 5'],
+      ['critical', 'Critical priority'],
+      ['forgotten', 'Started, but untouched for 20 days'],
+    ]);
+  });
+
+  it('leave out what is planned, done, archived, listed as due, or someone else’s', () => {
+    const urgent = { priorityId: 'critical' };
+    const db = setup([
+      { ...urgent, plannedFor: '2026-11-04' }, { ...urgent, statusId: 'done' }, { ...urgent, projectId: 'old' }, { ...urgent, dueDate: TODAY }, { ...urgent, ownerId: 'ben' },
+      { ...urgent, ownerId: 'ana', title: 'mine' },
+    ]);
+    expect(suggestForToday(db, 'me', TODAY).map((s) => s.task.title)).toEqual(['mine']);
+  });
+});
+
+describe('what needs attention', () => {
+  it('counts the same tasks its link shows', () => {
+    const db = setup([
+      { dueDate: '2026-11-01' }, { statusId: 'stuck' }, { statusId: 'working', updatedAt: at('2026-10-01') }, { statusId: 'working' },
+      { priorityId: 'high' }, { priorityId: 'high', ownerId: 'ana' }, { priorityId: 'critical', ownerId: 'someone deleted' }, { priorityId: 'high', statusId: 'done' },
+    ]);
+    const found = needsAttention(db, TODAY);
+    expect(found.map((a) => [a.key, a.count])).toEqual([['overdue', 1], ['stuck', 1], ['forgotten', 1], ['unowned', 2]]);
+    const open = db.tasks.filter((t) => t.statusId !== 'done');
+    for (const { query, count } of found) expect(open.filter(matcher(readFilter(query), db.settings, TODAY))).toHaveLength(count);
+    expect(needsAttention(setup([{}]), TODAY)).toEqual([]);
+  });
+
+  it('counts finished tasks per week', () => {
+    const weeks = finishedPerWeek(setup([done('2026-11-02'), done('2026-10-27'), done('2026-10-28'), done('2025-01-01')]), TODAY, 3);
+    expect(weeks).toEqual([{ start: '2026-10-19', count: 0 }, { start: '2026-10-26', count: 2 }, { start: '2026-11-02', count: 1 }]);
+  });
+
+  it('finds links in notes', () => {
+    expect(linksIn('See https://a.example/x?y=1, (http://b.example) and https://a.example/x?y=1.')).toEqual(['https://a.example/x?y=1', 'http://b.example']);
+    expect(linksIn('nothing here')).toEqual([]);
+  });
+});
+
+describe('reports', () => {
+  const db: DB = {
+    ...setup([
+      done('2026-11-02', { title: 'Fixed *it*', ownerId: 'ana' }), done('2026-10-30', { title: 'Last week' }), { title: 'Going on', statusId: 'working', progress: 40, projectId: 'net' },
+      { title: 'Late', dueDate: '2026-11-01' }, { title: 'Far away', dueDate: '2027-01-01' },
+    ]),
+    activities: [{ id: 'a', date: '2026-11-02', startTime: null, minutes: 90, title: 'x', projectId: 'net', taskId: null, notes: '', createdAt: '', updatedAt: '' }],
+    dayNotes: { '2026-11-02': 'Good <day>', '2026-10-01': 'Before' },
+  };
+  const week = rangeOf('week', 0, TODAY, 1);
+
+  it('know their period', () => {
+    expect(week).toEqual({ from: '2026-11-02', to: '2026-11-08', title: 'Nov 2 – Nov 8' });
+    expect(rangeOf('month', 1, TODAY, 1)).toMatchObject({ from: '2026-10-01', to: '2026-10-31' });
+    expect(rangeOf('month', 11, TODAY, 1)).toMatchObject({ from: '2025-12-01', to: '2025-12-31' });
+  });
+
+  it('list what was done, what is going on and what is due, as Markdown', () => {
+    expect(toMarkdown(buildReport(db, { range: week, by: 'project', today: TODAY, notes: true }))).toBe(`# Nov 2 – Nov 8
+
+## Done (1)
+
+**WEB**
+
+- Fixed \\*it\\* (Ana)
+
+## In progress (1)
+
+**NET**
+
+- Going on (Working on it, 40%)
+
+## Due next (1)
+
+**WEB**
+
+- Late (overdue since Nov 1)
+
+## My time: 1h 30m
+
+- NET (1h 30m)
+
+## My notes
+
+- Good <day> (Mon, Nov 2)
+`);
+  });
+
+  it('group by person, filter, and look back', () => {
+    const byOwner = buildReport(db, { range: week, by: 'owner', today: TODAY });
+    expect(byOwner.sections[0].groups).toEqual([{ name: 'Ana', items: [{ id: 't0', title: 'Fixed *it*', detail: 'WEB' }] }]);
+    const lastWeek = buildReport(db, { range: rangeOf('week', 1, TODAY, 1), by: 'project', today: TODAY });
+    expect(lastWeek.sections.map((s) => [s.key, s.count])).toEqual([['done', 1]]);
+    expect(buildReport(db, { range: week, by: 'project', today: TODAY, ownerId: 'ben' }).sections[0].count).toBe(0);
+  });
+
+  it('escape text for pasting as HTML', () => {
+    expect(toHtml(buildReport(db, { range: week, by: 'project', today: TODAY, notes: true }))).toContain('Good &lt;day&gt;');
+  });
+});

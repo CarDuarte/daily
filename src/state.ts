@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Activity, DB, SessionInfo, StorageInfo } from './types';
+import type { Account, Activity, DB, SessionInfo, StorageInfo, Task, User } from './types';
 
 export interface Atom<T> {
   get(): T;
@@ -35,6 +35,7 @@ export interface Toast {
   id: number;
   message: string;
   kind: 'info' | 'error';
+  action?: { label: string; run: () => void };
 }
 
 export interface ConfirmRequest {
@@ -48,15 +49,39 @@ export interface ConfirmRequest {
 export type ProjectDialogState = { mode: 'create' } | { mode: 'edit'; id: string } | null;
 export type ActivityDialogState = { activityId?: string; defaults?: Partial<Activity> } | null;
 
+export interface SyncStatus {
+  state: 'saved' | 'saving' | 'waiting';
+  /** How many edits the server hasn't confirmed. */
+  waiting: number;
+  /** Why they are still waiting, in words. */
+  problem: string | null;
+}
+
 export const dbAtom = atom<DB | null>(null);
+export const syncAtom = atom<SyncStatus>({ state: 'saved', waiting: 0, problem: null });
 export const sessionAtom = atom<SessionInfo | null>(null);
 export const storageAtom = atom<StorageInfo | null>(null);
+/** Everyone who can sign in; empty on your own computer. */
+export const accountsAtom = atom<Account[]>([]);
 export const bootErrorAtom = atom<string | null>(null);
 export const openTaskAtom = atom<string | null>(null);
 export const toastsAtom = atom<Toast[]>([]);
 export const confirmAtom = atom<ConfirmRequest | null>(null);
 export const projectDialogAtom = atom<ProjectDialogState>(null);
 export const activityDialogAtom = atom<ActivityDialogState>(null);
+export const quickAddAtom = atom<Partial<Task> | null>(null);
+export const shortcutsAtom = atom(false);
+/** The project whose automations are open; 'all' for the rules of every project. */
+export const automationsAtom = atom<string | null>(null);
+/** Tasks ticked in a list, for changing them together. */
+export const selectionAtom = atom<ReadonlySet<string>>(new Set());
+
+/** Who is signed in. On your own computer that is always the same, nameless owner. */
+export function useMe(): User {
+  const user = useAtom(sessionAtom)?.user;
+  if (!user) throw new Error('Nobody is signed in');
+  return user;
+}
 
 /** The loaded data. Only used below the point where App has finished loading. */
 export function useDb(): DB {

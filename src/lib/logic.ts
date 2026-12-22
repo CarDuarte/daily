@@ -1,4 +1,18 @@
-import type { Activity, DB, Group, Label, Project, ProjectStatus, Routine, Settings, StatusKind, Task } from '../types';
+import type {
+  Activity,
+  Automation,
+  DB,
+  Group,
+  Label,
+  Notice,
+  Project,
+  ProjectStatus,
+  Routine,
+  Settings,
+  StatusKind,
+  Task,
+  User,
+} from '../types';
 import { addDays, weekday } from './dates';
 
 export function defaultSettings(): Settings {
@@ -16,6 +30,9 @@ export function defaultSettings(): Settings {
       { id: 'low', name: 'Low', color: 'p1' },
     ],
     people: [],
+    views: [],
+    favorites: [],
+    collapsed: [],
     weekStartsOn: 1,
     dailyGoalMinutes: 360,
   };
@@ -33,6 +50,7 @@ export function projectDefaults(): Omit<Project, 'id' | 'createdAt' | 'updatedAt
     progressMode: 'auto',
     manualProgress: 0,
     favorite: false,
+    members: null,
     order: 0,
   };
 }
@@ -55,6 +73,7 @@ export function taskDefaults(settings: Settings): Omit<Task, 'id' | 'projectId' 
     tags: [],
     notes: '',
     subtasks: [],
+    repeat: null,
     order: 0,
     completedAt: null,
   };
@@ -66,6 +85,24 @@ export function activityDefaults(): Omit<Activity, 'id' | 'date' | 'createdAt' |
 
 export function routineDefaults(): Omit<Routine, 'id' | 'createdAt' | 'updatedAt'> {
   return { name: 'New routine', days: [0, 1, 2, 3, 4, 5, 6], color: 'blue', order: 0, archived: false };
+}
+
+export function automationDefaults(): Omit<Automation, 'id' | 'createdAt' | 'updatedAt'> {
+  return {
+    projectId: null,
+    enabled: true,
+    when: { on: 'status', value: null },
+    if: [],
+    then: [],
+    checkedOn: null,
+    runs: 0,
+    lastRunAt: null,
+    order: 0,
+  };
+}
+
+export function noticeDefaults(): Omit<Notice, 'id' | 'text' | 'at'> {
+  return { kind: 'automation', taskId: null, projectId: null, from: null, read: false };
 }
 
 export const PROJECT_STATUSES: { id: ProjectStatus; name: string; color: string }[] = [
@@ -215,10 +252,12 @@ export function routineStreak(routine: Routine, checks: Record<string, string[]>
 
 // ---------- first run
 
-export function buildSeed(today: string): DB {
+/** `user` is the first person to sign in, who then is also the first one tasks can belong to. */
+export function buildSeed(today: string, user?: User | null): DB {
   const now = new Date().toISOString();
   const stamps = { createdAt: now, updatedAt: now };
   const settings = defaultSettings();
+  if (user?.name) settings.people = [{ id: user.id, name: user.name, color: 'blue', account: user.id }];
   const projects: Project[] = [
     {
       ...projectDefaults(),
@@ -287,5 +326,18 @@ export function buildSeed(today: string): DB {
     { ...routineDefaults(), ...stamps, id: 'seed-r1', name: 'Plan the day', days: [1, 2, 3, 4, 5], color: 'blue' },
     { ...routineDefaults(), ...stamps, id: 'seed-r2', name: 'Log what I worked on', days: [1, 2, 3, 4, 5], color: 'aqua', order: 1 },
   ];
-  return { settings, timer: null, projects, groups, tasks, activities: [], routines, routineChecks: {}, dayNotes: {} };
+  return {
+    settings,
+    timer: null,
+    projects,
+    groups,
+    tasks,
+    automations: [],
+    activities: [],
+    routines,
+    inbox: [],
+    routineChecks: {},
+    dayNotes: {},
+    plans: { 'seed-t5': today },
+  };
 }

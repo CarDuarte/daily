@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import type { DB, Task } from '../types';
+import { comparator, isFiltering, matcher, readFilter, readSort, setParam, writeFilter } from './filter';
+import { buildSeed, taskDefaults } from './logic';
+import { search } from './search';
+
+const TODAY = '2026-11-03';
+const seed = buildSeed(TODAY);
+const settings = { ...seed.settings, people: [{ id: 'ana', name: 'Ana', color: 'blue' }, { id: 'ben', name: 'Ben', color: 'red' }] };
+const task = (id: string, extra: Partial<Task> = {}): Task => ({
+  ...taskDefaults(settings), id, title: id, projectId: 'p', groupId: 'g', createdAt: '2026-11-01T12:00:00.000Z', updatedAt: '2026-11-01T12:00:00.000Z', ...extra,
+});
+const tasks = [
+  task('stuck', { statusId: 'stuck', ownerId: 'ana', tags: ['network', 'vpn'], priorityId: 'high', dueDate: '2026-11-01', notes: 'Waiting for the Conexión team' }),
+  task('open', { ownerId: 'ben', tags: ['design'], dueDate: '2026-11-08', updatedAt: '2026-10-01T12:00:00.000Z' }),
+  task('nobody', { ownerId: 'deleted person', priorityId: 'low' }),
+  task('done', { statusId: 'done', ownerId: 'ana', dueDate: '2026-11-01', updatedAt: '2026-10-01T12:00:00.000Z' }),
+];
+const show = (query: string) => tasks.filter(matcher(readFilter(query), settings, TODAY)).map((t) => t.id);
+
+describe('filters', () => {
+  it.each([
+    ['', ['stuck', 'open', 'nobody', 'done']],
+    ['status=stuck', ['stuck']],
+    ['owner=ana', ['stuck', 'done']],
+    ['owner=ana&owner=ben', ['stuck', 'open', 'done']],
+    ['owner=none', ['nobody']],
+    ['owner=ana&status=done', ['done']],
+    ['tag=vpn&tag=design', ['stuck', 'open']],
+    ['tag=none', ['nobody', 'done']],
+    ['priority=none', ['open', 'done']],
+    ['due=overdue', ['stuck']],
+    ['due=week', ['open']],
+    ['due=none', ['nobody']],
+    ['idle=14', ['open']],
+    ['q=conexion+waiting', ['stuck']],
+    ['q=%23vpn', ['stuck']],
+    ['q=missing', []],
+  ])('"%s" shows %j', (query, expected) => {
+    expect(show(query)).toEqual(expected);
+  });
+
+  it('survive the way into the address and back, next to other settings', () => {
+    const query = 'sort=-dueDate&q=two+words&owner=ana&tag=a%26b&due=week';
+    const filter = readFilter(query);
+    expect(filter.picked.tag).toEqual(['a&b']);
+    expect(new URLSearchParams(writeFilter(query, filter)).toString().split('&').sort()).toEqual(query.split('&').sort());
+    expect(writeFilter('sort=title&owner=ana', { ...readFilter('') })).toBe('sort=title');
+    expect(isFiltering(readFilter('sort=title'))).toBe(false);
+    expect(setParam('a=1&sort=title', 'sort', null)).toBe('a=1');
+  });
+
+  it('sort by a column, leaving tasks without a value at the end', () => {
+    const by = (sort: string) => [...tasks].sort(comparator(readSort(`sort=${sort}`)!, settings)).map((t) => t.id);
+    expect(by('dueDate').slice(0, 3)).toEqual(['stuck', 'done', 'open']);
+    expect(by('-dueDate')).toEqual(['open', 'stuck', 'done', 'nobody']);
+    expect(by('priority')[0]).toBe('stuck');
+    expect(by('title')).toEqual(['done', 'nobody', 'open', 'stuck']);
+    expect(readSort('sort=nonsense')).toBeNull();
+  });
+});
+
+describe('search', () => {
+  const db: DB = { ...seed, settings, tasks: [...tasks, task('t5', { title: 'Vpn for guests', statusId: 'done' })] };
+
+  it('looks in titles, tags, notes and subtasks, best matches first', () => {
+    expect(search(db, 'vpn').tasks.map((f) => [f.task.id, f.excerpt])).toEqual([['t5', null], ['stuck', '#vpn']]);
+    expect(search(db, 'conexion TEAM').tasks[0].excerpt).toBe('Waiting for the Conexión team');
+    expect(search(db, 'getting').projects.map((p) => p.id)).toEqual(['seed-tour']);
+    expect(search(db, '  ').total).toBe(0);
+  });
+});

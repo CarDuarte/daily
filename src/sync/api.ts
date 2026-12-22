@@ -1,0 +1,109 @@
+import type {
+  Account,
+  BackupInfo,
+  Changes,
+  RawCollections,
+  SaveResult,
+  ServerState,
+  SessionInfo,
+  User,
+  WireCollection,
+  WireRecord,
+} from '../types';
+
+const TIMEOUT_MS = 30_000;
+const LONG_TIMEOUT_MS = 120_000;
+/** Vercel accepts requests up to 4.5 MB, so larger ones are sent compressed. */
+const COMPRESS_ABOVE = 3_500_000;
+/** Browsers finish requests this small even when the tab is closed meanwhile. */
+const KEEPALIVE_BELOW = 60_000;
+
+let userId: string | null = null;
+
+/** Every request says whose data this tab shows, so the server can refuse when someone else signed in meanwhile. */
+export const setUser = (id: string | null) => {
+  userId = id;
+};
+
+export class ApiError extends Error {
+  /** HTTP status, or 0 when there was no answer. */
+  status: number;
+  /** The server understood the request and said no, so sending it again won't help. */
+  refused: boolean;
+
+  constructor(message: string, status: number, refused = false) {
+    super(message);
+    this.status = status;
+    this.refused = refused;
+  }
+}
+
+async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeout = TIMEOUT_MS): Promise<T> {
+  const headers: Record<string, string> = userId ? { 'X-Daily-User': userId } : {};
+  let payload: BodyInit | undefined;
+  let keepalive = false;
+  if (body !== undefined) {
+    const json = JSON.stringify(body);
+    headers['Content-Type'] = 'application/json';
+    keepalive = json.length < KEEPALIVE_BELOW;
+    payload = json;
+    if (json.length > COMPRESS_ABOVE && typeof CompressionStream === 'function') {
+      headers['Content-Encoding'] = 'gzip';
+      payload = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: payload,
+      keepalive,
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch {
+    throw new ApiError('Could not reach the server. Check your connection, or that the server is running.', 0);
+  }
+  const data = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  if (!res.ok) {
+    const explained = typeof data?.error === 'string';
+    throw new ApiError(
+      explained ? (data!.error as string) : `Request failed (${res.status})`,
+      res.status,
+      explained && [400, 403, 404, 413, 415, 422].includes(res.status),
+    );
+  }
+  if (data === null) throw new ApiError('The server sent something other than data.', 0);
+  return data as T;
+}
+
+export const api = {
+  session: () => request<SessionInfo>('GET', '/session'),
+  login: (login: string, password: string) => request<{ ok: true }>('POST', '/login', { login, password }),
+  logout: () => request<{ ok: true }>('POST', '/logout', {}),
+  setup: (account: { code: string; name: string; login: string; password: string }) => request<{ ok: true }>('POST', '/setup', account),
+  checkInvite: (token: string) => request<{ name: string; login: string }>('POST', '/welcome/check', { token }),
+  acceptInvite: (token: string, password: string) => request<{ ok: true }>('POST', '/welcome', { token, password }),
+  updateSelf: (name: string, login: string) => request<{ user: User }>('POST', '/account', { name, login }),
+  changePassword: (current: string, next: string) => request<{ ok: true }>('POST', '/account/password', { current, next }),
+  signOutOthers: () => request<{ ok: true }>('POST', '/account/sign-out-others', {}),
+  accounts: () => request<{ accounts: Account[] }>('GET', '/accounts'),
+  invite: (person: { name: string; login: string; role: User['role'] }) => request<{ account: Account; token: string }>('POST', '/accounts', person),
+  updateAccount: (id: string, patch: { role?: User['role']; disabled?: boolean }) => request<{ ok: true }>('POST', `/accounts/${encodeURIComponent(id)}`, patch),
+  newLink: (id: string) => request<{ token: string }>('POST', `/accounts/${encodeURIComponent(id)}/link`, {}),
+  deleteAccount: (id: string) => request<{ ok: true }>('POST', `/accounts/${encodeURIComponent(id)}/delete`, {}),
+  pushKey: () => request<{ key: string }>('GET', '/push'),
+  addPush: (endpoint: string) => request<{ ok: true }>('POST', '/push', { endpoint }),
+  removePush: (endpoint: string) => request<{ ok: true }>('POST', '/push/remove', { endpoint }),
+  /** Everything, only what changed after `since`, or "unchanged". */
+  state: (since: string | null) => request<ServerState>('GET', since ? `/state?since=${encodeURIComponent(since)}` : '/state'),
+  batch: (changes: Changes) => request<SaveResult>('POST', '/batch', changes),
+  replaceAll: (collections: Record<WireCollection, WireRecord[]>) =>
+    request<SaveResult>('POST', '/import', { collections }, LONG_TIMEOUT_MS),
+  backups: () => request<{ backups: BackupInfo[] }>('GET', '/backups'),
+  createBackup: () => request<{ id: string | null }>('POST', '/backups', {}, LONG_TIMEOUT_MS),
+  readBackup: (id: string) => request<{ collections: RawCollections }>('GET', `/backups/${encodeURIComponent(id)}`, undefined, LONG_TIMEOUT_MS),
+  restore: (id: string) => request<SaveResult>('POST', `/backups/${encodeURIComponent(id)}/restore`, {}, LONG_TIMEOUT_MS),
+};
