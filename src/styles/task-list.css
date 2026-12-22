@@ -1,33 +1,67 @@
-/* ========================================================================== Task lists (Home, Today) */
+/* ========================================================================== Task lists (Home, Today)
+   The tasks of a list are stops on one line. --stop is the color of the task's project. */
 
 .task-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container: task-list / inline-size;
 }
 
 .task-line {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  min-height: 40px;
-  padding: 4px 6px;
-  border-radius: 6px;
+  gap: 2px 12px;
+  min-height: 44px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: var(--radius-sm);
+}
+
+.task-line::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--meter-track);
+}
+
+.task-line:first-child::before {
+  top: 22px;
+}
+
+.task-line:last-child::before {
+  bottom: auto;
+  height: 22px;
+}
+
+.task-line:first-child:last-child::before {
+  display: none;
 }
 
 .task-line:hover {
   background: var(--surface-2);
 }
 
+.task-line > .check-circle {
+  align-self: flex-start;
+  margin-top: 6.5px;
+}
+
 .task-line-title {
-  flex: 1 1 160px;
+  flex: 1 1 200px;
   min-width: 0;
-  padding: 0;
+  min-height: 28px;
+  padding: 3px 0;
   border: 0;
   background: none;
+  font-weight: 500;
+  line-height: 1.4;
   text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .task-line-title:hover {
@@ -36,30 +70,57 @@
 
 .task-line.is-done .task-line-title {
   color: var(--ink-3);
-  text-decoration: line-through;
+  font-weight: 400;
 }
 
+/* Fixed columns, so projects, statuses and dates line up from row to row. */
 .task-line-meta {
-  display: flex;
+  display: grid;
+  grid-template-columns: 156px 114px 40px 68px auto;
   align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  column-gap: 10px;
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
+/* A block instead of the usual flex box, so a long status name can end in an ellipsis. */
+.task-line-meta > .pill {
+  grid-column: 2;
+  display: block;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 22px;
+  text-overflow: ellipsis;
+}
+
+.task-line-meta > .pill::before {
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.task-line-meta > .task-line-progress {
+  grid-column: 3;
+}
+
+.task-line-meta > .due {
+  grid-column: 4;
+  justify-self: end;
+}
+
+.task-line-meta > .btn,
+.task-line-meta > .icon-btn {
+  grid-column: 5;
+}
+
+/* The number is enough in a list; the bar is on the board. */
 .task-line-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: 92px;
+  justify-self: end;
   color: var(--ink-2);
 }
 
-.task-line-progress .num {
-  width: 32px;
-  text-align: right;
+.task-line-progress .meter {
+  display: none;
 }
 
 .task-list.compact .task-line-progress,
@@ -67,13 +128,64 @@
   display: none;
 }
 
+/* In a narrow column the details go under the name. */
+@container task-list (max-width: 640px) {
+  .task-line {
+    padding-block: 7px;
+  }
+
+  .task-line > .check-circle {
+    margin-top: 4.5px;
+  }
+
+  .task-line-title {
+    flex-basis: calc(100% - 31px);
+  }
+
+  .task-line-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    width: 100%;
+    min-height: 24px;
+    margin: 0;
+    padding-left: 31px;
+  }
+
+  /* The row's own action sits at the end of the name. */
+  .task-line-meta > .btn,
+  .task-line-meta > .icon-btn {
+    position: absolute;
+    top: 6px;
+    right: 4px;
+  }
+
+  .task-line:has(.task-line-meta > .icon-btn) .task-line-title {
+    padding-right: 40px;
+  }
+
+  .task-line:has(.task-line-meta > .btn) .task-line-title {
+    padding-right: 86px;
+  }
+
+  .task-line-progress.rest {
+    display: none;
+  }
+}
+
+@container task-list (max-width: 420px) {
+  .task-line-progress {
+    display: none;
+  }
+}
+
 .project-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 160px;
+  gap: 7px;
+  max-width: 180px;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .project-chip span:last-child {
@@ -89,7 +201,7 @@
 .due {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -105,7 +217,7 @@
 }
 
 .task-group {
-  margin-top: 14px;
+  margin-top: 20px;
 }
 
 .sub-head {
@@ -113,9 +225,8 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 4px;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 13.5px;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
@@ -148,21 +259,59 @@
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 28px 16px;
+  padding: 44px 16px;
   text-align: center;
   color: var(--ink-2);
 }
 
 .empty-state h3 {
-  font-size: 15px;
+  font-size: 17px;
+  font-weight: 700;
   color: var(--ink);
 }
 
 .empty-state p {
-  max-width: 380px;
-  font-size: 13px;
+  max-width: 400px;
+  line-height: 1.55;
 }
 
+.empty-state .btn {
+  margin-top: 8px;
+}
+
+/* An empty list is a line that hasn't been built yet. */
 .empty-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: 0 96px 10px;
+  border: 4px solid var(--axis);
+  border-radius: 50%;
+  background: var(--surface);
   color: var(--ink-3);
+}
+
+.empty-icon::before,
+.empty-icon::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 2px);
+  width: 84px;
+  height: 4px;
+  background: repeating-linear-gradient(to right, var(--axis) 0 12px, transparent 12px 20px);
+}
+
+.empty-icon::before {
+  right: calc(100% + 8px);
+  transform: scaleX(-1);
+}
+
+.empty-icon::after {
+  left: calc(100% + 8px);
+}
+
+.card .empty-state {
+  padding: 16px 8px;
 }

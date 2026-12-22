@@ -1,61 +1,167 @@
-/* ========================================================================== Pills, labels, inline editing */
+/* ========================================================================== Labels
+   A label's color arrives as --tone (see toneOf in lib/colors.ts). It shows as a mark and a light
+   tint; the text stays in ink, so it reads the same on every color, custom ones included. */
 
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 9px;
-  border-radius: 11px;
-  font-size: 12px;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone, var(--c-gray)) var(--tint), var(--surface));
+  color: var(--ink);
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
+.pill:not(:has(svg))::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone, var(--c-gray));
+}
+
+/* A status pill can carry the same shapes as the marks below. */
+.pill.todo:not(:has(svg))::before {
+  background: transparent;
+  border: 2px solid var(--tone, var(--c-gray));
+}
+
 .pill.sm {
-  height: 20px;
-  padding: 0 8px;
-  font-size: 11.5px;
+  height: 22px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+/* A label written with an inline background and color still gets the calm look. */
+:is(.pill, .pill-btn, .label-cell, .label-option)[style*='background'] {
+  background-image: linear-gradient(color-mix(in srgb, var(--surface) 82%, transparent) 0 0) !important;
+  color: var(--ink) !important;
+}
+
+.pill[style*='background']::before {
+  display: none;
+}
+
+/* The mark in front of a label. Statuses add a shape: a ring is open, a dot is moving, a check is done. */
+.tone-dot {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone, var(--c-gray));
+}
+
+.tone-dot.todo {
+  background: transparent;
+  border: 2.5px solid var(--tone, var(--c-gray));
+}
+
+.tone-dot.done::after {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 1.75px;
+  width: 3px;
+  height: 5.5px;
+  border: solid var(--surface);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(42deg);
+}
+
+.level {
+  flex: none;
+  fill: color-mix(in srgb, var(--tone) 26%, var(--surface-3));
+}
+
+.level .on {
+  fill: var(--tone);
+}
+
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--tone, var(--c-gray));
+  color: var(--tone-ink, var(--c-gray-ink));
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* A mark with its name, without a background: priority bars or an owner. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .label-picker {
-  width: 220px;
+  width: 232px;
 }
 
 .label-options {
   display: grid;
-  gap: 4px;
-  padding: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 6px;
 }
 
 .label-option {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
+  gap: 11px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
-  font-weight: 600;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: left;
 }
 
-.label-option:hover {
-  filter: brightness(1.07);
+.label-option:hover,
+.label-option:focus-visible,
+.label-option[aria-selected='true'] {
+  background: color-mix(in srgb, var(--tone, var(--c-gray)) var(--tint), var(--surface));
+}
+
+.label-option[aria-selected='true'] {
+  font-weight: 600;
 }
 
 .label-option.none {
-  background: var(--surface-2);
   color: var(--ink-2);
-  border: 1px dashed var(--border-strong);
+}
+
+.label-option.none::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1.5px dashed var(--ink-3);
+  border-radius: 50%;
 }
 
 .label-edit {
   display: block;
-  padding: 8px 12px 10px;
+  padding: 11px 18px 12px;
   border-top: 1px solid var(--border);
-  font-size: 12.5px;
+  font-size: 13px;
 }
+
+/* ========================================================================== Inline editing */
 
 .inline-text {
   display: inline-block;
@@ -63,7 +169,7 @@
   max-width: calc(100% + 8px);
   padding: 1px 4px;
   margin: -1px -4px;
-  border-radius: 4px;
+  border-radius: 5px;
   border: 1px solid transparent;
   cursor: text;
   overflow-wrap: anywhere;
@@ -82,10 +188,12 @@
   min-width: 0;
   padding: 1px 4px;
   margin: -2px -5px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
+  border: 1px solid var(--focus);
+  border-radius: 5px;
   background: var(--surface);
+  color: var(--ink);
   outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 26%, transparent);
 }
 
 textarea.inline-input {
@@ -94,42 +202,67 @@ textarea.inline-input {
 }
 
 .autosave {
+  display: block;
   width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
-/* ========================================================================== Meters, slider, check, dates */
-
-.meter {
-  flex: 1;
-  min-width: 48px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--meter-track);
-  overflow: hidden;
+.autosave:hover {
+  border-color: var(--ink-3);
 }
 
-.meter-sm {
-  height: 6px;
-  border-radius: 3px;
+/* ========================================================================== Progress: a line with a stop where you are */
+
+.meter {
+  position: relative;
+  flex: 1;
+  min-width: 48px;
+  height: 4px;
+  margin: 0 7px;
+  border-radius: 2px;
+  background: var(--meter-track);
 }
 
 .meter-fill {
+  position: relative;
   height: 100%;
-  border-radius: 0 4px 4px 0;
+  border-radius: 2px;
   background: var(--meter-fill);
+  transition: width 0.3s var(--ease);
+}
+
+.meter-md .meter-fill::after {
+  content: '';
+  position: absolute;
+  right: -7px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 3.5px solid var(--meter-fill);
+  border-radius: 50%;
+  background: var(--surface);
 }
 
 .meter.complete .meter-fill {
   background: var(--good);
 }
 
+.meter-md.complete .meter-fill::after {
+  border-color: var(--good);
+  background: var(--good);
+}
+
+.meter-sm {
+  margin: 0;
+}
+
 .slider {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   min-width: 0;
 }
@@ -139,15 +272,16 @@ textarea.inline-input {
   appearance: none;
   flex: 1;
   min-width: 40px;
-  height: 8px;
+  height: 20px;
   margin: 0;
-  border-radius: 4px;
-  background: linear-gradient(to right, var(--meter-fill) var(--p), var(--meter-track) var(--p));
+  /* Only the middle 4px are painted; the rest is there to be grabbed. */
+  background: linear-gradient(to right, var(--meter-fill) var(--p), var(--meter-track) var(--p)) no-repeat center / 100% 4px;
+  border-radius: 2px;
   cursor: pointer;
 }
 
 .slider.complete input[type='range'] {
-  background: var(--good);
+  background: linear-gradient(var(--good), var(--good)) no-repeat center / 100% 4px;
 }
 
 .slider input[type='range']::-webkit-slider-thumb {
@@ -156,18 +290,17 @@ textarea.inline-input {
   height: 16px;
   border-radius: 50%;
   background: var(--surface);
-  border: 2px solid var(--meter-fill);
-  box-shadow: var(--shadow-1);
+  border: 4px solid var(--meter-fill);
   opacity: 0;
-  transition: opacity 0.1s;
+  transition: opacity 0.14s var(--ease);
 }
 
 .slider input[type='range']::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--surface);
-  border: 2px solid var(--meter-fill);
+  border: 4px solid var(--meter-fill);
   opacity: 0;
 }
 
@@ -175,12 +308,24 @@ textarea.inline-input {
   background: transparent;
 }
 
+.slider.complete input[type='range']::-webkit-slider-thumb {
+  border-color: var(--good);
+}
+
+.slider.complete input[type='range']::-moz-range-thumb {
+  border-color: var(--good);
+}
+
 .slider:hover input[type='range']::-webkit-slider-thumb,
+.fields .slider input[type='range']::-webkit-slider-thumb,
+.field .slider input[type='range']::-webkit-slider-thumb,
 .slider input[type='range']:focus-visible::-webkit-slider-thumb {
   opacity: 1;
 }
 
 .slider:hover input[type='range']::-moz-range-thumb,
+.fields .slider input[type='range']::-moz-range-thumb,
+.field .slider input[type='range']::-moz-range-thumb,
 .slider input[type='range']:focus-visible::-moz-range-thumb {
   opacity: 1;
 }
@@ -189,23 +334,36 @@ textarea.inline-input {
   width: 38px;
   flex: none;
   text-align: right;
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
 }
 
+/* ========================================================================== Stops (check circles) and dates */
+
+/* An open task is an open stop in its line's color; a finished one is filled in and steps back. */
 .check-circle {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   padding: 0;
   border-radius: 50%;
-  border: 1.5px solid var(--ink-3);
-  background: transparent;
+  border: 2.5px solid var(--stop, var(--line, var(--ink-3)));
+  background: var(--surface);
   color: transparent;
+}
+
+/* Easier to hit than it looks. */
+.check-circle::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
 }
 
 .check-circle:hover {
@@ -214,9 +372,14 @@ textarea.inline-input {
 }
 
 .check-circle.checked {
-  border-color: var(--good);
-  background: var(--good);
-  color: #ffffff;
+  border-color: color-mix(in srgb, var(--stop, var(--line, var(--ink-3))) 62%, var(--surface));
+  background: color-mix(in srgb, var(--stop, var(--line, var(--ink-3))) 62%, var(--surface));
+  color: var(--surface);
+}
+
+.check-circle.checked:hover {
+  border-color: var(--stop, var(--line, var(--ink-3)));
+  background: var(--stop, var(--line, var(--ink-3)));
 }
 
 .check-circle.sm {
@@ -232,13 +395,14 @@ textarea.inline-input {
 }
 
 .date-btn-label {
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .date-btn-label:hover {
@@ -271,16 +435,22 @@ textarea.inline-input {
 }
 
 .date-clear {
+  position: relative;
   display: none;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--surface-3);
   color: var(--ink-2);
+}
+
+.date-clear:hover {
+  color: var(--ink);
+  background: var(--axis);
 }
 
 .date-btn:hover .date-clear,
