@@ -1,24 +1,32 @@
 /* ========================================================================== My work */
 
 .work-section {
-  min-width: 1036px;
-  margin-bottom: 22px;
+  --work-cols: minmax(0, 1fr) 166px 130px 104px 124px 116px 106px;
+  margin-bottom: 20px;
 }
 
 .work-head {
-  margin-bottom: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  background: var(--page);
 }
 
 .work-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 4px;
+  gap: 9px;
+  padding: 5px 8px 5px 4px;
+  margin-left: 2px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .work-toggle:hover {
@@ -29,32 +37,41 @@
   color: var(--danger-text);
 }
 
+.work-section.overdue .count {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
 .wrow {
-  display: grid;
-  grid-template-columns: minmax(240px, 1fr) 170px 136px 116px 116px 172px 104px;
-  min-height: 40px;
-  border-bottom: 1px solid var(--grid);
+  --row-inset: 42px;
+  grid-template-columns: var(--work-cols);
 }
 
 .wrow:last-child {
-  border-bottom: 0;
+  border-radius: 0 0 11px 11px;
 }
 
-.wrow > .cell:last-child {
-  border-right: 0;
+.thead + .wrow:last-child {
+  border-radius: 11px;
 }
 
-.wrow.thead {
-  min-height: 34px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
-.wrow:not(.thead):hover {
-  background: var(--surface-2);
+.wrow.thead .cell-name {
+  visibility: hidden;
 }
 
 .wrow .cell-title {
-  padding-left: 10px;
+  padding-left: 12px;
+}
+
+.wrow .cell-title::before {
+  left: 20px;
+}
+
+/* These sections aren't groups, so their line starts at the first task and ends at the last. */
+.thead + .wrow .cell-title::before {
+  top: 50%;
+}
+
+.wrow:last-child .cell-title::before {
+  bottom: 50%;
 }

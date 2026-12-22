@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Copy, Ellipsis, Play, Plus, Sun, Trash2, X } from 'lucide-react';
 import {
@@ -13,15 +13,28 @@ import {
   toast,
   updateTask,
 } from '../actions';
-import { fillOf, inkOf } from '../lib/colors';
+import { fillOf, toneOf } from '../lib/colors';
 import { formatDate, formatMinutes, formatTimestamp, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
-import { byOrder, effectiveProgress, isDone, ownerOf, priorityOf, statusOf } from '../lib/logic';
+import { byOrder, effectiveProgress, isDone, ownerOf, priorityOf, priorityRank, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
 import { openTaskAtom, useAtom, useDb } from '../state';
 import type { Subtask, Task } from '../types';
 import { dueTone } from './TaskCells';
-import { AutoSaveText, CheckCircle, DateButton, InlineText, LabelPicker, Menu, ProgressSlider, useAnchor, useEscape } from './ui';
+import {
+  AutoSaveText,
+  Avatar,
+  CheckCircle,
+  DateButton,
+  InlineText,
+  LabelPicker,
+  LevelBars,
+  Menu,
+  ProgressSlider,
+  ToneDot,
+  useAnchor,
+  useEscape,
+} from './ui';
 
 export function TaskDrawer() {
   const id = useAtom(openTaskAtom);
@@ -60,6 +73,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const owner = ownerOf(settings, task.ownerId);
   const project = db.projects.find((p) => p.id === task.projectId);
   const groups = db.groups.filter((g) => g.projectId === task.projectId).sort(byOrder);
+  const group = groups.find((g) => g.id === task.groupId);
   const projects = db.projects.filter((p) => p.status !== 'archived' || p.id === task.projectId).sort(byOrder);
   const logged = db.activities
     .filter((a) => a.taskId === task.id)
@@ -72,7 +86,13 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const menu = useAnchor();
 
   return (
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label={`Task details: ${task.title}`}>
+    <aside
+      className="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Task details: ${task.title}`}
+      style={group ? ({ '--line': fillOf(group.color) } as CSSProperties) : undefined}
+    >
       <header className="drawer-head">
         <div className="crumbs">
           {project && (
@@ -147,17 +167,18 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
           />
         </div>
 
-        <div className="fields">
+        <div className="fields key-fields">
           <span className="field-label">Status</span>
           <div>
             <button
               type="button"
               className="pill-btn"
-              style={{ background: fillOf(status.color), color: inkOf(status.color) }}
+              style={toneOf(status.color)}
               onClick={statusPicker.toggle}
               aria-label={`Status: ${status.name}. Change status`}
             >
-              {status.name}
+              <ToneDot kind={status.kind ?? 'todo'} />
+              <span className="truncate">{status.name}</span>
             </button>
             <LabelPicker
               anchor={statusPicker.anchor}
@@ -172,12 +193,13 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
           <div>
             <button
               type="button"
-              className={`pill-btn${priority ? '' : ' empty'}`}
-              style={priority ? { background: fillOf(priority.color), color: inkOf(priority.color) } : undefined}
+              className={`pill-btn plain${priority ? '' : ' empty'}`}
+              style={priority ? toneOf(priority.color) : undefined}
               onClick={priorityPicker.toggle}
               aria-label={`Priority: ${priority?.name ?? 'none'}. Change priority`}
             >
-              {priority?.name ?? 'Set priority'}
+              {priority && <LevelBars rank={priorityRank(settings, priority.id)} total={settings.priorities.length} />}
+              <span className="truncate">{priority?.name ?? 'Set priority'}</span>
             </button>
             <LabelPicker
               anchor={priorityPicker.anchor}
@@ -193,12 +215,12 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
           <div>
             <button
               type="button"
-              className={`pill-btn${owner ? '' : ' empty'}`}
-              style={owner ? { background: fillOf(owner.color), color: inkOf(owner.color) } : undefined}
+              className={`pill-btn plain${owner ? '' : ' empty'}`}
               onClick={ownerPicker.toggle}
               aria-label={`Owner: ${owner?.name ?? 'none'}. Change owner`}
             >
-              {owner?.name ?? 'Set owner'}
+              {owner && <Avatar name={owner.name} color={owner.color} />}
+              <span className="truncate">{owner?.name ?? 'Set owner'}</span>
             </button>
             <LabelPicker
               anchor={ownerPicker.anchor}
@@ -210,16 +232,6 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
             />
           </div>
 
-          <span className="field-label">Progress</span>
-          <div>
-            <ProgressSlider value={effectiveProgress(settings, task)} onCommit={(progress) => updateTask(task.id, { progress })} />
-          </div>
-
-          <span className="field-label">Start</span>
-          <div>
-            <DateButton value={task.startDate} onChange={(v) => updateTask(task.id, { startDate: v })} label="Start date" />
-          </div>
-
           <span className="field-label">Due</span>
           <div>
             <DateButton
@@ -229,48 +241,30 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
               label="Due date"
             />
           </div>
+        </div>
 
-          <span className="field-label">Planned for</span>
-          <div className="row-gap">
-            <DateButton
-              value={task.plannedFor}
-              onChange={(v) => updateTask(task.id, { plannedFor: v })}
-              label="Planned for"
-              placeholder="Not planned"
-            />
-            {task.plannedFor !== today && (
-              <button type="button" className="btn ghost sm" onClick={() => updateTask(task.id, { plannedFor: today })}>
-                <Sun size={14} /> Today
-              </button>
-            )}
-          </div>
-
-          <span className="field-label">Estimate</span>
+        <div className="fields">
+          <span className="field-label">Progress</span>
           <div>
-            <EstimateInput value={task.estimateHours} onChange={(estimateHours) => updateTask(task.id, { estimateHours })} />
+            <ProgressSlider value={effectiveProgress(settings, task)} onCommit={(progress) => updateTask(task.id, { progress })} />
           </div>
 
           <span className="field-label">Tags</span>
           <div>
             <TagEditor tags={task.tags} onChange={(tags) => updateTask(task.id, { tags })} />
           </div>
-
-          <span className="field-label">Project</span>
-          <div>
-            <select
-              className="select"
-              value={task.projectId}
-              onChange={(e) => moveTaskToProject(task.id, e.target.value)}
-              aria-label="Project"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.icon} {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
+
+        <section className="drawer-section notes-section">
+          <h3>Notes</h3>
+          <AutoSaveText
+            value={task.notes}
+            onSave={(notes) => updateTask(task.id, { notes })}
+            placeholder="Add details, links, decisions…"
+            label="Notes"
+            rows={8}
+          />
+        </section>
 
         <section className="drawer-section">
           <h3>
@@ -285,14 +279,49 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
         </section>
 
         <section className="drawer-section">
-          <h3>Notes</h3>
-          <AutoSaveText
-            value={task.notes}
-            onSave={(notes) => updateTask(task.id, { notes })}
-            placeholder="Add details, links, decisions…"
-            label="Notes"
-            rows={5}
-          />
+          <h3>Planning</h3>
+          <div className="fields plan-fields">
+            <span className="field-label">Start</span>
+            <div>
+              <DateButton value={task.startDate} onChange={(v) => updateTask(task.id, { startDate: v })} label="Start date" />
+            </div>
+
+            <span className="field-label">Planned for</span>
+            <div className="row-gap">
+              <DateButton
+                value={task.plannedFor}
+                onChange={(v) => updateTask(task.id, { plannedFor: v })}
+                label="Planned for"
+                placeholder="Not planned"
+              />
+              {task.plannedFor !== today && (
+                <button type="button" className="btn ghost sm" onClick={() => updateTask(task.id, { plannedFor: today })}>
+                  <Sun size={14} /> Today
+                </button>
+              )}
+            </div>
+
+            <span className="field-label">Estimate</span>
+            <div>
+              <EstimateInput value={task.estimateHours} onChange={(estimateHours) => updateTask(task.id, { estimateHours })} />
+            </div>
+
+            <span className="field-label">Project</span>
+            <div>
+              <select
+                className="select"
+                value={task.projectId}
+                onChange={(e) => moveTaskToProject(task.id, e.target.value)}
+                aria-label="Project"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.icon} {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         </section>
 
         <section className="drawer-section">
@@ -475,7 +504,7 @@ function TagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string
           }
         }}
         onBlur={add}
-        placeholder={tags.length ? '' : 'Add a tag'}
+        placeholder="Add a tag"
         aria-label="Add a tag"
       />
     </div>

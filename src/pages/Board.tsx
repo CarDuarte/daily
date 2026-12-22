@@ -19,7 +19,6 @@ import {
   Sun,
   Table2,
   Trash2,
-  UserRound,
 } from 'lucide-react';
 import {
   confirmDeleteProject,
@@ -39,19 +38,22 @@ import {
 } from '../actions';
 import { DateCell, dueTone, OwnerCell, PriorityCell, ProgressCell, StatusCell, TaskBadges, TaskTitleCell } from '../components/TaskCells';
 import {
+  Avatar,
   ColorSwatches,
   Dot,
   EmptyState,
   InlineText,
+  LevelBars,
   Menu,
   Pill,
   Popover,
   ProgressBar,
   Segmented,
+  ToneDot,
   useAnchor,
   useLocalState,
 } from '../components/ui';
-import { fillOf } from '../lib/colors';
+import { fillOf, toneOf } from '../lib/colors';
 import { formatDate, formatRelative, todayKey } from '../lib/dates';
 import {
   averageProgress,
@@ -60,6 +62,7 @@ import {
   isDone,
   ownerOf,
   priorityOf,
+  priorityRank,
   PROJECT_STATUSES,
   projectProgress,
   projectStatusLabel,
@@ -127,7 +130,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
         <button type="button" className="btn" onClick={() => createGroup(project.id)}>
           <Plus size={15} aria-hidden="true" /> Group
         </button>
-        <button type="button" className="btn primary" onClick={addTask}>
+        <button type="button" className="btn primary fab" onClick={addTask}>
           <Plus size={15} aria-hidden="true" /> New task
         </button>
       </div>
@@ -147,7 +150,7 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
   const progress = projectProgress(project, db.tasks, db.settings);
   const done = tasks.filter((t) => isDone(db.settings, t)).length;
   return (
-    <header className="board-head">
+    <header className="board-head" style={toneOf(project.color)}>
       <div className="board-title-row">
         <span className="board-icon" aria-hidden="true">
           {project.icon}
@@ -165,8 +168,8 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
           <Star size={18} />
         </button>
         <span className="spacer" />
-        <button type="button" className="btn" onClick={() => openEditProject(project.id)}>
-          <Pencil size={15} aria-hidden="true" /> Edit
+        <button type="button" className="btn" onClick={() => openEditProject(project.id)} aria-label="Edit project">
+          <Pencil size={15} aria-hidden="true" /> <span className="wide-only">Edit</span>
         </button>
         <button type="button" className="icon-btn" onClick={menu.toggle} aria-label="More project actions">
           <Ellipsis size={18} />
@@ -196,10 +199,12 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
       />
       <div className="board-meta">
         <Pill color={status.color}>{status.name}</Pill>
-        <span className="meta-item">
-          <CalendarDays size={15} aria-hidden="true" />
-          {project.startDate ? formatDate(project.startDate) : 'No start date'} – {project.dueDate ? formatDate(project.dueDate) : 'no due date'}
-        </span>
+        {(project.startDate || project.dueDate) && (
+          <span className="meta-item">
+            <CalendarDays size={15} aria-hidden="true" />
+            {project.startDate ? formatDate(project.startDate) : 'No start date'} – {project.dueDate ? formatDate(project.dueDate) : 'no due date'}
+          </span>
+        )}
         <span className="meta-item meta-progress">
           <ProgressBar value={progress} label="Project progress" />
           <strong className="num">{progress}%</strong>
@@ -319,13 +324,13 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
           <div className="trow thead">
             <div className="cell bar" />
             <div className="cell handle" />
-            <div className="cell">Task</div>
-            <div className="cell center">Status</div>
-            <div className="cell center">Priority</div>
-            <div className="cell center">Owner</div>
-            <div className="cell center">Progress</div>
-            <div className="cell center">Start</div>
-            <div className="cell center">Due</div>
+            <div className="cell cell-name">Task</div>
+            <div className="cell center cell-status">Status</div>
+            <div className="cell center cell-priority">Priority</div>
+            <div className="cell center cell-owner">Owner</div>
+            <div className="cell center cell-progress">Progress</div>
+            <div className="cell center cell-start">Start</div>
+            <div className="cell center cell-due">Due</div>
             <div className="cell" />
           </div>
           {tasks.map((t) => (
@@ -336,18 +341,18 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
             <div className="trow tsummary">
               <div className="cell bar faded" />
               <div className="cell handle" />
-              <div className="cell" />
-              <div className="cell summary-cell">
+              <div className="cell cell-name" />
+              <div className="cell summary-cell cell-status">
                 <StatusBattery tasks={tasks} />
               </div>
-              <div className="cell" />
-              <div className="cell" />
-              <div className="cell summary-cell">
+              <div className="cell cell-priority" />
+              <div className="cell cell-owner" />
+              <div className="cell summary-cell cell-progress">
                 <ProgressBar value={progress} size="sm" label={`Average progress of ${group.name}`} />
                 <span className="num">{progress}%</span>
               </div>
-              <div className="cell" />
-              <div className="cell" />
+              <div className="cell cell-start" />
+              <div className="cell cell-due" />
               <div className="cell" />
             </div>
           )}
@@ -358,6 +363,7 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
 }
 
 function TaskRow({ task, group }: { task: Task; group: Group }) {
+  const { settings } = useDb();
   const [over, setOver] = useState<'before' | 'after' | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const menu = useAnchor();
@@ -365,7 +371,7 @@ function TaskRow({ task, group }: { task: Task; group: Group }) {
   return (
     <div
       ref={rowRef}
-      className={`trow task-row${over ? ` drop-${over}` : ''}`}
+      className={`trow task-row${isDone(settings, task) ? ' is-done' : ''}${over ? ` drop-${over}` : ''}`}
       onDragOver={(e) => {
         if (!dragging || dragging === task.id) return;
         e.preventDefault();
@@ -510,6 +516,7 @@ function KanbanView({ projectId, groups, tasks }: { projectId: string; groups: G
           <section
             key={status.id}
             className={`kanban-col${overColumn === status.id ? ' over' : ''}`}
+            style={toneOf(status.color)}
             aria-label={`${status.name}, ${column.length} tasks`}
             onDragOver={(e) => {
               if (!dragging) return;
@@ -526,7 +533,7 @@ function KanbanView({ projectId, groups, tasks }: { projectId: string; groups: G
             }}
           >
             <header className="kanban-head">
-              <span className="kanban-key" style={{ background: fillOf(status.color) }} aria-hidden="true" />
+              <ToneDot kind={status.kind ?? 'todo'} />
               <h3>{status.name}</h3>
               <span className="count">{column.length}</span>
             </header>
@@ -553,6 +560,7 @@ function KanbanCard({ task, group }: { task: Task; group?: Group }) {
   return (
     <article
       className={`kcard${done ? ' is-done' : ''}`}
+      style={group ? ({ '--line': fillOf(group.color) } as CSSProperties) : undefined}
       draggable
       onDragStart={(e) => {
         dragging = task.id;
@@ -574,29 +582,28 @@ function KanbanCard({ task, group }: { task: Task; group?: Group }) {
           </span>
         )}
         {priority && (
-          <Pill color={priority.color} className="sm">
-            {priority.name}
-          </Pill>
+          <span className="mark" style={toneOf(priority.color)}>
+            <LevelBars rank={priorityRank(settings, priority.id)} total={settings.priorities.length} />
+            <span className="truncate">{priority.name}</span>
+          </span>
         )}
         {owner && (
-          <Pill color={owner.color} className="sm">
-            <UserRound size={12} aria-label="Owner" />
-            {owner.name}
-          </Pill>
+          <span className="mark">
+            <Avatar name={owner.name} color={owner.color} />
+            <span className="truncate">{owner.name}</span>
+          </span>
         )}
+        {task.dueDate && (
+          <span className={`due${tone ? ` tone-${tone}` : ''}`}>
+            <CalendarDays size={13} aria-hidden="true" /> {formatRelative(task.dueDate)}
+          </span>
+        )}
+        <TaskBadges task={task} />
       </div>
-      <div className="kcard-progress">
-        <ProgressBar value={progress} size="sm" label={`Progress of ${task.title}`} />
-        <span className="num">{progress}%</span>
-      </div>
-      {(task.dueDate || task.subtasks.length > 0 || task.notes) && (
-        <div className="kcard-foot">
-          {task.dueDate && (
-            <span className={`due${tone ? ` tone-${tone}` : ''}`}>
-              <CalendarDays size={13} aria-hidden="true" /> {formatRelative(task.dueDate)}
-            </span>
-          )}
-          <TaskBadges task={task} />
+      {progress > 0 && !done && (
+        <div className="kcard-progress">
+          <ProgressBar value={progress} size="sm" label={`Progress of ${task.title}`} />
+          <span className="num">{progress}%</span>
         </div>
       )}
     </article>
