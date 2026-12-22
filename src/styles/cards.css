@@ -1,0 +1,159 @@
+/* ========================================================================== Cards & dashboard */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  min-width: 0;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.card-sub {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.head-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 140px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.stat-label {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.stat-value {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.stat-delta,
+.stat-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.stat-delta.good {
+  color: var(--good-text);
+}
+
+.stat-delta.bad {
+  color: var(--danger-text);
+}
+
+.stat-note a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.span-2 {
+  grid-column: span 2;
+}
+
+.progress-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.progress-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) minmax(80px, 2fr) 44px 80px 110px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+}
+
+.progress-row:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.pr-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.pr-pct {
+  text-align: right;
+}
+
+.today-summary {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.today-summary > div {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.today-summary dt {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.today-summary dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.today-summary dd .num {
+  min-width: 56px;
+  text-align: right;
+}

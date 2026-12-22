@@ -1,0 +1,65 @@
+/* ========================================================================== Settings */
+
+.settings-page .card {
+  max-width: 860px;
+  margin-bottom: 16px;
+}
+
+.settings-section {
+  display: grid;
+  gap: 10px;
+}
+
+.settings-section h2:not(:first-child) {
+  margin-top: 14px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.setting-row > div:first-child {
+  min-width: 220px;
+  flex: 1;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.goal-input {
+  width: 80px;
+}
+
+.label-editor {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.label-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.label-edit-row .input {
+  flex: 1 1 160px;
+  max-width: 260px;
+  height: 32px;
+}
+
+.label-preview {
+  width: 140px;
+}

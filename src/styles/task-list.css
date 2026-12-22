@@ -1,0 +1,168 @@
+/* ========================================================================== Task lists (Home, Today) */
+
+.task-list {
+  display: grid;
+}
+
+.task-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.task-line:hover {
+  background: var(--surface-2);
+}
+
+.task-line-title {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-line-title:hover {
+  color: var(--accent-text);
+}
+
+.task-line.is-done .task-line-title {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.task-line-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-left: auto;
+  font-size: 12.5px;
+}
+
+.task-line-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 92px;
+  color: var(--ink-2);
+}
+
+.task-line-progress .num {
+  width: 32px;
+  text-align: right;
+}
+
+.task-list.compact .task-line-progress,
+.task-list.compact .pill {
+  display: none;
+}
+
+.project-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 160px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+
+.project-chip span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-chip:hover {
+  color: var(--ink);
+}
+
+.due {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.due.tone-overdue {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.due.tone-today {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.task-group {
+  margin-top: 14px;
+}
+
+.sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.sub-head.tone-overdue {
+  color: var(--danger-text);
+}
+
+.reveal {
+  opacity: 0;
+}
+
+.task-line:hover .reveal,
+.task-line:focus-within .reveal,
+.trow:hover .reveal,
+.trow:focus-within .reveal,
+.log-entry:hover .reveal,
+.log-entry:focus-within .reveal,
+.subtask:hover .reveal,
+.subtask:focus-within .reveal {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .reveal {
+    opacity: 1;
+  }
+}
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.empty-state h3 {
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.empty-state p {
+  max-width: 380px;
+  font-size: 13px;
+}
+
+.empty-icon {
+  color: var(--ink-3);
+}

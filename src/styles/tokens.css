@@ -1,0 +1,125 @@
+/* ==========================================================================
+   Tokens. Light values here, dark values under [data-theme='dark'].
+   Color tokens (--c-*) carry identity, status and priority; each has an -ink
+   for text placed on top of it. Text elsewhere uses the --ink scale only.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+  --page: #f3f3ef;
+  --surface: #fcfcfb;
+  --surface-2: #f5f5f1;
+  --surface-3: #ebeae4;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --ink-3: #75736e;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.1);
+  --border-strong: rgba(11, 11, 11, 0.2);
+  --accent: #2a78d6;
+  --accent-btn: #256abf;
+  --accent-btn-hover: #1c5cab;
+  --accent-soft: #e4eefb;
+  --accent-text: #1c5cab;
+  --focus: #2a78d6;
+  --meter-fill: #2a78d6;
+  --meter-track: #cde2fb;
+  --good: #0ca30c;
+  --good-text: #006300;
+  --danger: #d03b3b;
+  --danger-text: #b42323;
+  --danger-soft: #fbe9e9;
+  --warning-text: #8a5a00;
+  --scrim: rgba(11, 11, 11, 0.32);
+  --shadow-1: 0 1px 2px rgba(11, 11, 11, 0.06);
+  --shadow-2: 0 10px 28px rgba(11, 11, 11, 0.14), 0 2px 6px rgba(11, 11, 11, 0.08);
+  --radius: 10px;
+  --radius-sm: 6px;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --c-blue: #2a78d6;
+  --c-blue-ink: #ffffff;
+  --c-orange: #eb6834;
+  --c-orange-ink: #ffffff;
+  --c-aqua: #1baf7a;
+  --c-aqua-ink: #ffffff;
+  --c-yellow: #eda100;
+  --c-yellow-ink: #0b0b0b;
+  --c-magenta: #e87ba4;
+  --c-magenta-ink: #ffffff;
+  --c-green: #008300;
+  --c-green-ink: #ffffff;
+  --c-violet: #6250d6;
+  --c-violet-ink: #ffffff;
+  --c-red: #e34948;
+  --c-red-ink: #ffffff;
+  --c-gray: #c3c2b7;
+  --c-gray-ink: #0b0b0b;
+  --c-good: #0ca30c;
+  --c-good-ink: #ffffff;
+  --c-warning: #fab219;
+  --c-warning-ink: #0b0b0b;
+  --c-serious: #ec835a;
+  --c-serious-ink: #ffffff;
+  --c-critical: #d03b3b;
+  --c-critical-ink: #ffffff;
+  --c-p1: #86b6ef;
+  --c-p1-ink: #0b0b0b;
+  --c-p2: #3987e5;
+  --c-p2-ink: #ffffff;
+  --c-p3: #1c5cab;
+  --c-p3-ink: #ffffff;
+  --c-p4: #0d366b;
+  --c-p4-ink: #ffffff;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --surface: #1a1a19;
+  --surface-2: #222220;
+  --surface-3: #2c2c2a;
+  --ink: #f0efec;
+  --ink-2: #c3c2b7;
+  --ink-3: #98968f;
+  --grid: #2c2c2a;
+  --axis: #383835;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --accent: #3987e5;
+  --accent-btn: #256abf;
+  --accent-btn-hover: #2a78d6;
+  --accent-soft: rgba(57, 135, 229, 0.16);
+  --accent-text: #86b6ef;
+  --focus: #5598e7;
+  --meter-fill: #3987e5;
+  --meter-track: #213246;
+  --good-text: #0ca30c;
+  --danger-text: #e66767;
+  --danger-soft: rgba(208, 59, 59, 0.16);
+  --warning-text: #fab219;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
+
+  --c-blue: #3987e5;
+  --c-orange: #d95926;
+  --c-aqua: #199e70;
+  --c-yellow: #c98500;
+  --c-yellow-ink: #ffffff;
+  --c-magenta: #d55181;
+  --c-green: #008300;
+  --c-violet: #9085e9;
+  --c-red: #e66767;
+  --c-gray: #4a4945;
+  --c-gray-ink: #f0efec;
+  --c-p1: #184f95;
+  --c-p1-ink: #ffffff;
+  --c-p2: #256abf;
+  --c-p2-ink: #ffffff;
+  --c-p3: #3987e5;
+  --c-p3-ink: #ffffff;
+  --c-p4: #86b6ef;
+  --c-p4-ink: #0b0b0b;
+}

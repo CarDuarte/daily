@@ -1,0 +1,103 @@
+/* ========================================================================== Forms */
+
+.form {
+  display: grid;
+  gap: 14px;
+}
+
+.form.compact {
+  padding: 14px;
+  gap: 10px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > span:first-child {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.field-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.field-row > .field {
+  flex: 1 1 140px;
+}
+
+.field-row > .field.narrow {
+  flex: 0 0 72px;
+}
+
+.field-row > .field.grow {
+  flex: 1 1 260px;
+}
+
+.icon-input {
+  text-align: center;
+  font-size: 18px;
+}
+
+.icon-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: -6px;
+}
+
+.icon-pick {
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 17px;
+}
+
+.icon-pick:hover {
+  background: var(--surface-2);
+}
+
+.icon-pick.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.add-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.add-row .input {
+  flex: 1;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 320px;
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.swatch.selected {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink);
+}

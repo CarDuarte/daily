@@ -1,0 +1,294 @@
+/* ========================================================================== Pills, labels, inline editing */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill.sm {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.label-picker {
+  width: 220px;
+}
+
+.label-options {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+}
+
+.label-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.label-option:hover {
+  filter: brightness(1.07);
+}
+
+.label-option.none {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  border: 1px dashed var(--border-strong);
+}
+
+.label-edit {
+  display: block;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.inline-text {
+  display: inline-block;
+  /* The negative side margins let the text line up with its surroundings; add them back here. */
+  max-width: calc(100% + 8px);
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+
+.inline-text:hover {
+  border-color: var(--border-strong);
+}
+
+.inline-text.empty {
+  color: var(--ink-3);
+}
+
+.inline-input {
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  margin: -2px -5px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface);
+  outline: none;
+}
+
+textarea.inline-input {
+  resize: vertical;
+  line-height: inherit;
+}
+
+.autosave {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+/* ========================================================================== Meters, slider, check, dates */
+
+.meter {
+  flex: 1;
+  min-width: 48px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--meter-track);
+  overflow: hidden;
+}
+
+.meter-sm {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--meter-fill);
+}
+
+.meter.complete .meter-fill {
+  background: var(--good);
+}
+
+.slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.slider input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 40px;
+  height: 8px;
+  margin: 0;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--meter-fill) var(--p), var(--meter-track) var(--p));
+  cursor: pointer;
+}
+
+.slider.complete input[type='range'] {
+  background: var(--good);
+}
+
+.slider input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--meter-fill);
+  box-shadow: var(--shadow-1);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.slider input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--meter-fill);
+  opacity: 0;
+}
+
+.slider input[type='range']::-moz-range-track {
+  background: transparent;
+}
+
+.slider:hover input[type='range']::-webkit-slider-thumb,
+.slider input[type='range']:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.slider:hover input[type='range']::-moz-range-thumb,
+.slider input[type='range']:focus-visible::-moz-range-thumb {
+  opacity: 1;
+}
+
+.slider-value {
+  width: 38px;
+  flex: none;
+  text-align: right;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.check-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-3);
+  background: transparent;
+  color: transparent;
+}
+
+.check-circle:hover {
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.check-circle.checked {
+  border-color: var(--good);
+  background: var(--good);
+  color: #ffffff;
+}
+
+.check-circle.sm {
+  width: 17px;
+  height: 17px;
+}
+
+.date-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.date-btn-label {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.date-btn-label:hover {
+  background: var(--surface-3);
+}
+
+.date-btn.empty .date-btn-label {
+  color: var(--ink-3);
+}
+
+.date-btn.tone-overdue .date-btn-label {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.date-btn.tone-today .date-btn-label {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.date-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+}
+
+.date-clear {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+
+.date-btn:hover .date-clear,
+.date-btn:focus-within .date-clear {
+  display: inline-flex;
+}
+
+.date-jump {
+  position: relative;
+  display: inline-flex;
+}
