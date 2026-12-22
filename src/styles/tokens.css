@@ -1,125 +1,171 @@
 /* ==========================================================================
-   Tokens. Light values here, dark values under [data-theme='dark'].
-   Color tokens (--c-*) carry identity, status and priority; each has an -ink
-   for text placed on top of it. Text elsewhere uses the --ink scale only.
+   Tokens. The look is a transit map: every group is a line, every task a stop
+   on it. Color lives in thin lines and small marks; surfaces and text stay calm.
+
+   Light values are in :root. The night values apply to [data-theme='dark'] and
+   to the sidebar, which is dark in both themes.
+
+   Color tokens (--c-*) carry identity, status and priority. Their names are
+   stored in people's data, so only the values may change. Each has an -ink for
+   text on top of the solid color. Other text uses the --ink scale only.
+   Identity, status and priority colors were checked for color vision deficiency
+   in both themes, and every text and background pair for WCAG AA.
    ========================================================================== */
+
+/* Overpass (SIL Open Font License, see fonts/OFL.txt), a relative of highway sign lettering.
+   This copy holds weights 400 to 700, sits centered in buttons, and gives · and ` back the width
+   that the original leaves out. */
+@font-face {
+  font-family: 'Overpass';
+  src: url('./fonts/overpass.woff2') format('woff2');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light;
-  --page: #f3f3ef;
-  --surface: #fcfcfb;
-  --surface-2: #f5f5f1;
-  --surface-3: #ebeae4;
-  --ink: #0b0b0b;
-  --ink-2: #52514e;
-  --ink-3: #75736e;
-  --grid: #e1e0d9;
-  --axis: #c3c2b7;
-  --border: rgba(11, 11, 11, 0.1);
-  --border-strong: rgba(11, 11, 11, 0.2);
-  --accent: #2a78d6;
-  --accent-btn: #256abf;
-  --accent-btn-hover: #1c5cab;
-  --accent-soft: #e4eefb;
-  --accent-text: #1c5cab;
-  --focus: #2a78d6;
-  --meter-fill: #2a78d6;
-  --meter-track: #cde2fb;
-  --good: #0ca30c;
-  --good-text: #006300;
-  --danger: #d03b3b;
-  --danger-text: #b42323;
-  --danger-soft: #fbe9e9;
-  --warning-text: #8a5a00;
-  --scrim: rgba(11, 11, 11, 0.32);
-  --shadow-1: 0 1px 2px rgba(11, 11, 11, 0.06);
-  --shadow-2: 0 10px 28px rgba(11, 11, 11, 0.14), 0 2px 6px rgba(11, 11, 11, 0.08);
-  --radius: 10px;
-  --radius-sm: 6px;
-  --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --page: #edf4f5;
+  --surface: #ffffff;
+  --surface-2: #f3f8f9;
+  --surface-3: #e0eaec;
+  --ink: #112a33;
+  --ink-2: #3d565d;
+  --ink-3: #576b72;
+  --grid: #e3ebed;
+  --axis: #b0c1c5;
+  --border: rgba(5, 53, 65, 0.11);
+  --border-strong: rgba(5, 53, 65, 0.26);
+  --accent: #056374;
+  --accent-btn: #025a6b;
+  --accent-btn-hover: #014857;
+  --accent-soft: #d8eff3;
+  --accent-text: #035464;
+  --focus: #0a7f94;
+  --meter-fill: #11697a;
+  --meter-track: #d3e1e4;
+  --good: #1b7e53;
+  --good-text: #0e6c43;
+  --danger: #cd2d2b;
+  --danger-text: #b51f1f;
+  --danger-soft: #fde9e8;
+  --warning-text: #82510d;
+  /* Marigold means "now": the current page, today, a running timer. */
+  --now: #f4b724;
+  --now-ink: #0f2229;
+  --scrim: rgba(4, 33, 41, 0.46);
+  --shadow-1: 0 1px 2px rgba(5, 53, 65, 0.08);
+  --shadow-2: 0 18px 44px -12px rgba(4, 40, 50, 0.32), 0 3px 10px rgba(4, 40, 50, 0.1);
+  --radius: 14px;
+  --radius-sm: 8px;
+  --font: 'Overpass', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* How strongly a label's color shows behind its text. */
+  --tint: 17%;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 
-  --c-blue: #2a78d6;
+  --c-blue: #3473c4;
   --c-blue-ink: #ffffff;
-  --c-orange: #eb6834;
-  --c-orange-ink: #ffffff;
-  --c-aqua: #1baf7a;
-  --c-aqua-ink: #ffffff;
-  --c-yellow: #eda100;
-  --c-yellow-ink: #0b0b0b;
-  --c-magenta: #e87ba4;
+  --c-orange: #e67121;
+  --c-orange-ink: #0f2229;
+  --c-aqua: #03a294;
+  --c-aqua-ink: #0f2229;
+  --c-yellow: #dea41b;
+  --c-yellow-ink: #0f2229;
+  --c-magenta: #c54389;
   --c-magenta-ink: #ffffff;
-  --c-green: #008300;
+  --c-green: #3c7325;
   --c-green-ink: #ffffff;
-  --c-violet: #6250d6;
+  --c-violet: #6245ae;
   --c-violet-ink: #ffffff;
-  --c-red: #e34948;
+  --c-red: #c2272a;
   --c-red-ink: #ffffff;
-  --c-gray: #c3c2b7;
-  --c-gray-ink: #0b0b0b;
-  --c-good: #0ca30c;
+  --c-gray: #8e9fa4;
+  --c-gray-ink: #0f2229;
+  --c-good: #1b7e53;
   --c-good-ink: #ffffff;
-  --c-warning: #fab219;
-  --c-warning-ink: #0b0b0b;
-  --c-serious: #ec835a;
-  --c-serious-ink: #ffffff;
-  --c-critical: #d03b3b;
+  --c-warning: #f4b724;
+  --c-warning-ink: #0f2229;
+  --c-serious: #f27534;
+  --c-serious-ink: #0f2229;
+  --c-critical: #cd2d2b;
   --c-critical-ink: #ffffff;
-  --c-p1: #86b6ef;
-  --c-p1-ink: #0b0b0b;
-  --c-p2: #3987e5;
-  --c-p2-ink: #ffffff;
-  --c-p3: #1c5cab;
+  --c-p1: #98bac1;
+  --c-p1-ink: #0f2229;
+  --c-p2: #629ba7;
+  --c-p2-ink: #0f2229;
+  --c-p3: #11697a;
   --c-p3-ink: #ffffff;
-  --c-p4: #0d366b;
+  --c-p4: #003947;
   --c-p4-ink: #ffffff;
 }
 
-[data-theme='dark'] {
+[data-theme='dark'],
+.sidebar {
   color-scheme: dark;
-  --page: #0d0d0d;
-  --surface: #1a1a19;
-  --surface-2: #222220;
-  --surface-3: #2c2c2a;
-  --ink: #f0efec;
-  --ink-2: #c3c2b7;
-  --ink-3: #98968f;
-  --grid: #2c2c2a;
-  --axis: #383835;
-  --border: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --accent: #3987e5;
-  --accent-btn: #256abf;
-  --accent-btn-hover: #2a78d6;
-  --accent-soft: rgba(57, 135, 229, 0.16);
-  --accent-text: #86b6ef;
-  --focus: #5598e7;
-  --meter-fill: #3987e5;
-  --meter-track: #213246;
-  --good-text: #0ca30c;
-  --danger-text: #e66767;
-  --danger-soft: rgba(208, 59, 59, 0.16);
-  --warning-text: #fab219;
-  --scrim: rgba(0, 0, 0, 0.55);
+  --page: #0a1519;
+  --surface: #101f24;
+  --surface-2: #16282f;
+  --surface-3: #20353c;
+  --ink: #e4edef;
+  --ink-2: #adbec2;
+  --ink-3: #8ca0a5;
+  --grid: #1c2e34;
+  --axis: #41575d;
+  --border: rgba(190, 226, 234, 0.11);
+  --border-strong: rgba(190, 226, 234, 0.26);
+  --accent: #58bcca;
+  --accent-btn: #0c6f81;
+  --accent-btn-hover: #127c8f;
+  --accent-soft: #12404a;
+  --accent-text: #7fd2dd;
+  --focus: #7fd2dd;
+  --meter-fill: #58bcca;
+  --meter-track: #263c43;
+  --good: #2e9c69;
+  --good-text: #6dcc9c;
+  --danger: #d53639;
+  --danger-text: #ff8d8a;
+  --danger-soft: #472020;
+  --warning-text: #f6c545;
+  --now: #f6c545;
+  --now-ink: #07171c;
+  --scrim: rgba(2, 8, 10, 0.66);
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 18px 44px -10px rgba(0, 0, 0, 0.72), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --tint: 24%;
 
-  --c-blue: #3987e5;
-  --c-orange: #d95926;
-  --c-aqua: #199e70;
-  --c-yellow: #c98500;
-  --c-yellow-ink: #ffffff;
-  --c-magenta: #d55181;
-  --c-green: #008300;
-  --c-violet: #9085e9;
-  --c-red: #e66767;
-  --c-gray: #4a4945;
-  --c-gray-ink: #f0efec;
-  --c-p1: #184f95;
+  --c-blue: #679fde;
+  --c-blue-ink: #07171c;
+  --c-orange: #e17532;
+  --c-orange-ink: #07171c;
+  --c-aqua: #1ca3a2;
+  --c-aqua-ink: #07171c;
+  --c-yellow: #c29606;
+  --c-yellow-ink: #07171c;
+  --c-magenta: #e172a8;
+  --c-magenta-ink: #07171c;
+  --c-green: #5d9e45;
+  --c-green-ink: #07171c;
+  --c-violet: #9581e5;
+  --c-violet-ink: #07171c;
+  --c-red: #e25162;
+  --c-red-ink: #07171c;
+  --c-gray: #77868c;
+  --c-gray-ink: #07171c;
+  --c-good: #6dcc9c;
+  --c-good-ink: #07171c;
+  --c-warning: #f6c545;
+  --c-warning-ink: #07171c;
+  --c-serious: #f4843d;
+  --c-serious-ink: #07171c;
+  --c-critical: #d53639;
+  --c-critical-ink: #ffffff;
+  --c-p1: #385d66;
   --c-p1-ink: #ffffff;
-  --c-p2: #256abf;
+  --c-p2: #3e7e8b;
   --c-p2-ink: #ffffff;
-  --c-p3: #3987e5;
-  --c-p3-ink: #ffffff;
-  --c-p4: #86b6ef;
-  --c-p4-ink: #0b0b0b;
+  --c-p3: #5bb0bf;
+  --c-p3-ink: #07171c;
+  --c-p4: #a6e0e8;
+  --c-p4-ink: #07171c;
 }
