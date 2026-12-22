@@ -14,6 +14,7 @@ const RENEW_BELOW_DAYS = 23;
 const LINK_DAYS = 7;
 const MIN_PASSWORD = 12;
 const MIN_SETUP_CODE = 12;
+const NEW_CODE = `set a new SETUP_CODE (at least ${MIN_SETUP_CODE} characters) in Vercel under Settings > Environment Variables and deploy again.`;
 
 const LOCAL_USER = { id: OWNER, name: '', login: '', role: 'admin' };
 
@@ -24,6 +25,8 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
   const cookieName = publicDeployment ? '__Host-daily' : 'daily_session';
   const inDays = (days) => new Date(now() + days * DAY_MS).toISOString();
   let decoy;
+  /** The first account can't be deleted, so once there is one, visitors don't need a query for it. */
+  let hasAccounts = false;
 
   // ---------- sessions
 
@@ -73,21 +76,28 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
 
   // ---------- checks
 
-  /** Identifies who is trying passwords. Vercel sets the header itself; elsewhere it isn't trusted. */
-  function sourceOf(req) {
+  /** Where a request comes from. Vercel sets the header itself; elsewhere it isn't trusted. */
+  function addressOf(req) {
     const forwarded = publicDeployment ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '';
-    return hashToken(`source ${forwarded || req.socket?.remoteAddress || 'unknown'}`).slice(0, 22);
+    return networkOf(forwarded || req.socket?.remoteAddress || 'unknown');
   }
 
-  /** Runs a check of a secret, limited to a few tries. `check` returns null when it is wrong. */
-  async function limited(req, check, message) {
-    const source = sourceOf(req);
-    await throttle.attempt(source);
+  /**
+   * Runs a check of a secret, limited to a few tries. `check` returns null when it is wrong.
+   * `names` says what is being guessed at, apart from by whom (see throttle.js).
+   */
+  async function limited(req, names, check, message) {
+    const counted = Object.fromEntries(Object.entries({ address: addressOf(req), ...names }).map(([kind, name]) => [kind, shortHash(`${kind} ${name}`)]));
+    await throttle.attempt(counted);
     const result = await check();
     if (!result) throw new HttpError(401, message);
-    await throttle.succeeded(source);
+    await throttle.succeeded(counted);
     return result;
   }
+
+  const passwordOf = (login) => `password of ${cleanLogin(String(login ?? ''))}`;
+  const checkSetupCode = (req) =>
+    limited(req, { secret: 'setup code', everyone: '' }, () => sameText(req.body?.code ?? '', setupCode), 'Wrong setup code');
 
   async function accountWithPassword(login, password) {
     const account = typeof login === 'string' ? await accounts.byLogin(cleanLogin(login)) : null;
@@ -113,6 +123,11 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
     return `To create the first account, add SETUP_CODE (at least ${MIN_SETUP_CODE} characters, your choice) in Vercel under Settings > Environment Variables, then deploy again.`;
   }
 
+  async function noAccountYet() {
+    hasAccounts ||= (await accounts.count()) > 0;
+    return !hasAccounts;
+  }
+
   // ---------- routes that work without being signed in
 
   const open = express.Router();
@@ -122,7 +137,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
     const session = { accounts: Boolean(accounts), user: null, setup: null, configError: null };
     try {
       session.user = withoutSession(await userOf(req, res));
-      if (!session.user && (await accounts.count()) === 0) {
+      if (!session.user && (await noAccountYet())) {
         session.configError = setupProblem(req);
         if (!session.configError) session.setup = { codeNeeded: !fromThisComputer(req) };
       }
@@ -136,7 +151,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
   open.post('/login', body, async (req, res) => {
     if (accounts) {
       const { login, password } = req.body ?? {};
-      const account = await limited(req, () => accountWithPassword(login, password), 'Wrong email or password');
+      const account = await limited(req, { secret: passwordOf(login), everyone: '' }, () => accountWithPassword(login, password), 'Wrong email or password');
       await startSession(req, res, account.id);
     }
     res.json({ ok: true });
@@ -153,17 +168,39 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
     open.post('/setup', body, async (req, res) => {
       const problem = setupProblem(req);
       if (problem) throw new HttpError(503, problem);
-      const { code, name, login, password } = req.body ?? {};
-      if (!fromThisComputer(req)) await limited(req, () => sameText(code ?? '', setupCode), 'Wrong setup code');
+      const { name, login, password } = req.body ?? {};
+      const codeNeeded = !fromThisComputer(req);
+      if (codeNeeded) await checkSetupCode(req);
       const account = { id: OWNER, name: checkName(name), login: checkLogin(login), role: 'admin' };
       account.password = await newPassword(password, account.login);
       if (!(await accounts.addOwner(account))) throw new HttpError(409, 'The first account already exists. Sign in instead.');
+      if (codeNeeded) await storage.once(usedCode());
       await startSession(req, res, OWNER);
       res.json({ ok: true });
     });
 
-    const invited = (req) =>
-      limited(req, () => accounts.byLink(hashToken(req.body?.token ?? '')), 'This link has expired or was already used. Ask for a new one.');
+    /**
+     * A new password for the first account, whom nobody else can send a link. It takes a setup
+     * code that wasn't used before, so only someone who can change the settings in Vercel can do
+     * this, and one left there after the setup opens nothing.
+     */
+    open.post('/setup/password', body, async (req, res) => {
+      if (setupCode.length < MIN_SETUP_CODE) throw new HttpError(503, `First ${NEW_CODE}`);
+      await checkSetupCode(req);
+      const owner = await accounts.byId(OWNER);
+      if (!owner) throw new HttpError(404, 'There is no account yet');
+      const password = await newPassword(req.body.password, owner.login);
+      if (!(await storage.once(usedCode()))) throw new HttpError(409, `This setup code was used before. To choose a new password, ${NEW_CODE}`);
+      await accounts.update(OWNER, { password, link: null, linkExpires: null });
+      await accounts.removeSessionsOf(OWNER);
+      await startSession(req, res, OWNER);
+      res.json({ ok: true });
+    });
+    const usedCode = () => `used setup code ${shortHash(setupCode)}`;
+
+    // The secret in a link is too long to guess, so these only count for the address they come from.
+    const LINK_GONE = 'This link has expired or was already used. Ask for a new one.';
+    const invited = (req) => limited(req, {}, () => accounts.byLink(hashToken(req.body?.token ?? '')), LINK_GONE);
 
     open.post('/welcome/check', body, async (req, res) => {
       const { name, login } = await invited(req);
@@ -173,7 +210,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
     open.post('/welcome', body, async (req, res) => {
       const account = await invited(req);
       const password = await newPassword(req.body.password, account.login);
-      await accounts.update(account.id, { password, link: null, linkExpires: null });
+      if (!(await accounts.takeLink(account.link, password))) throw new HttpError(401, LINK_GONE);
       await accounts.removeSessionsOf(account.id);
       await startSession(req, res, account.id);
       res.json({ ok: true });
@@ -197,8 +234,10 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
 
     own.post('/account/password', body, async (req, res) => {
       const { current, next } = req.body ?? {};
-      await limited(req, () => accountWithPassword(req.user.login, current), 'Your current password isn’t right');
-      await accounts.update(req.user.id, { password: await newPassword(next, req.user.login) });
+      const { login } = req.user;
+      await limited(req, { secret: passwordOf(login) }, () => accountWithPassword(login, current), 'Your current password isn’t right');
+      // A link that was sent for a forgotten password shouldn't work after this either.
+      await accounts.update(req.user.id, { password: await newPassword(next, login), link: null, linkExpires: null });
       await accounts.removeSessionsOf(req.user.id, req.user.sessionId);
       res.json({ ok: true });
     });
@@ -282,6 +321,17 @@ function withoutSession(user) {
 }
 
 const cleanLogin = (login) => login.trim().toLowerCase();
+
+/** For counting attempts: what someone types in the email field may be a password. */
+const shortHash = (text) => hashToken(text).slice(0, 22);
+
+/** The address itself, or for IPv6 the first half: one connection has all addresses that share it. */
+function networkOf(address) {
+  if (!address.includes(':') || address.includes('.')) return address;
+  const [start, end] = address.split('::').map((part) => part.split(':').filter(Boolean));
+  const groups = end ? [...start, ...Array(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end] : start;
+  return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':');
+}
 
 function checkLogin(value) {
   const login = typeof value === 'string' ? cleanLogin(value) : '';

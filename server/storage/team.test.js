@@ -12,6 +12,7 @@ const today = () => '2026-11-03';
 
 const project = (id, members) => ({ c: 'projects', d: { id, name: id, ...(members ? { members } : {}) } });
 const task = (id, projectId = 'p', title = id) => ({ c: 'tasks', d: { id, projectId, title } });
+const patch = (c, d) => ({ c, d, patch: true });
 const change = (...put) => ({ put, del: [] });
 const remove = (...ids) => ({ put: [], del: ids.map((id) => ({ c: id.startsWith('p') ? 'projects' : 'tasks', id })) });
 const titlesOf = async (store) => (await store.state()).collections.tasks.map((t) => t.title).sort();
@@ -95,6 +96,45 @@ describe('Postgres storage, shared by several people', () => {
     expect((await ben.state(shared.version)).collections.tasks).toEqual([]);
   });
 
+  it('takes a task off other people’s screens when it moves into a private project', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('open'), project('p', ['ana']), task('t', 'open')));
+    const { version } = await ben.state();
+    expect((await ana.apply(change(patch('tasks', { id: 't', projectId: 'p' })))).base).toBeNull();
+    expect((await ben.state(version)).collections.tasks).toEqual([]);
+    expect((await ben.apply(change(patch('tasks', { id: 't', title: 'Too late' })))).refused).toEqual([{ c: 'tasks', id: 't' }]);
+    expect((await ana.state()).collections.tasks).toEqual([{ id: 't', projectId: 'p', title: 't' }]);
+  });
+
+  it('doesn’t make everyone start over when a task moves between projects they all see', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('one'), project('two'), task('t', 'one')));
+    const { version } = await ben.state();
+    expect((await ana.apply(change(patch('tasks', { id: 't', projectId: 'two' })))).base).not.toBeNull();
+    expect((await ben.state(version)).changes.put).toEqual([task('t', 'two')]);
+  });
+
+  it('keeps a project private when someone edits it on a screen from before', async () => {
+    const { ana, ben, eva } = await team();
+    await ana.apply(change(project('p')));
+    await ana.apply(change(patch('projects', { id: 'p', members: ['ana', 'eva'] })));
+    await eva.apply(change(patch('projects', { id: 'p', name: 'Renamed' })));
+    expect((await ana.state()).collections.projects).toEqual([{ id: 'p', name: 'Renamed', members: ['ana', 'eva'] }]);
+    expect((await ben.apply(change(patch('projects', { id: 'p', members: null })))).refused).toEqual([{ c: 'projects', id: 'p' }]);
+    expect((await ben.state()).collections.projects).toEqual([]);
+  });
+
+  it('reveals nothing about a private project when it is deleted', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('p', ['ana']), task('t')));
+    const { version } = await ben.state();
+    await ana.apply(remove('p', 't'));
+    const seen = await ben.state(version);
+    expect(seen.changes ?? seen.collections).toBeNull();
+    const notice = { to: 'ben', d: { id: 'n', text: 'About a secret', projectId: 'p' } };
+    expect((await ana.apply({ put: [], del: [], notify: [notice] })).notified).toEqual([]);
+  });
+
   it('deletes everything in a deleted project, and brings it back on undo', async () => {
     const { ana, ben } = await team();
     await ana.apply(change(project('p', ['ana', 'ben']), task('known')));
@@ -146,6 +186,61 @@ describe('Postgres storage, shared by several people', () => {
     const left = (await ben.state()).collections;
     expect([left.projects.length, left.activities.length]).toEqual([1, 0]);
     await expect(storage.erase(OWNER)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('takes an erased person off the projects they shared with others', async () => {
+    const { storage, ana, ben, eva } = await team();
+    await ben.apply(change(project('p', ['ben', 'eva']), task('t'), project('p2', ['ana', 'ben'])));
+    await storage.erase('eva');
+    expect((await ben.state()).collections.projects.map((p) => p.members)).toEqual([['ben'], ['ana', 'ben']]);
+    await storage.erase('ben'); // Now nobody is left who could see p.
+    expect((await ana.state()).collections.projects.map((p) => [p.id, p.members])).toEqual([['p2', ['ana']]]);
+    expect(await database.query('select id from daily_data where project_id = $1', ['p'])).toEqual([]);
+    expect((await eva.state()).collections.tasks).toEqual([]);
+  });
+
+  // Three people do random things to projects, tasks and who may see them. Each follows along the
+  // way a browser does, by asking what changed, and must always see what a new browser would.
+  it.each([1, 2, 3, 4])('shows someone who follows along exactly what a new browser gets (run %i)', async (seed) => {
+    let state = seed * 7919;
+    const random = (n) => (state = (state * 48271) % 2147483647) % n;
+    const pick = (list) => list[random(list.length)];
+    const { ana, ben, eva } = await team();
+    const people = [{ id: 'ana', store: ana }, { id: 'ben', store: ben }, { id: 'eva', store: eva }].map((p) => ({ ...p, version: null, seen: new Map() }));
+    const projects = ['p1', 'p2', 'p3'];
+    const tasks = ['t1', 't2', 't3', 't4', 't5'];
+    const members = (me) => pick([null, [me], [me, 'ana'].sort(), [me, 'eva'].sort()]);
+    const something = (me) => {
+      switch (random(8)) {
+        case 0: return change({ c: 'projects', d: { id: pick(projects), name: String(random(100)), members: members(me) } });
+        case 1: return change(patch('projects', { id: pick(projects), members: members(me) }));
+        case 2: return change(patch('projects', { id: pick(projects), name: String(random(100)) }));
+        case 3: return change(task(pick(tasks), pick(projects), String(random(100))));
+        case 4: return change(patch('tasks', { id: pick(tasks), projectId: pick(projects) }));
+        case 5: return change(patch('tasks', { id: pick(tasks), title: String(random(100)) }));
+        case 6: return { put: [{ c: 'projects', d: { id: pick(projects), name: 'both', members: members(me) } }, patch('tasks', { id: pick(tasks), projectId: pick(projects) })], del: [{ c: 'tasks', id: pick(tasks) }] };
+        default: return { put: [], del: [{ c: random(3) ? 'tasks' : 'projects', id: random(3) ? pick(tasks) : pick(projects) }] };
+      }
+    };
+    const plain = (collections) => new Map(['projects', 'tasks'].flatMap((c) => collections[c].map((d) => [`${c}/${d.id}`, JSON.stringify(Object.entries(d).sort())])).sort());
+    for (let step = 0; step < 45; step++) {
+      const { id, store } = pick(people);
+      const changes = something(id);
+      const { refused } = await store.apply(changes);
+      const after = plain((await store.state()).collections);
+      for (const { c, d } of changes.put) expect(after.has(`${c}/${d.id}`) || refused.some((r) => r.id === d.id), 'saved or refused').toBe(true);
+      for (const person of people) {
+        if (random(3) === 0) continue; // Not everyone looks every time.
+        const next = await person.store.state(person.version);
+        if (next.changes) {
+          for (const x of next.changes.del) person.seen.delete(`${x.c}/${x.id}`);
+          const put = (c) => next.changes.put.filter((p) => p.c === c).map((p) => p.d);
+          for (const [key, value] of plain({ projects: put('projects'), tasks: put('tasks') })) person.seen.set(key, value);
+        } else if (next.collections) person.seen = plain(next.collections);
+        person.version = next.version;
+        expect(new Map([...person.seen].sort()), `${person.id} after step ${step}`).toEqual(plain((await person.store.state()).collections));
+      }
+    }
   });
 
   it('applies a batch completely or not at all', async () => {
@@ -212,14 +307,17 @@ describe('accounts', () => {
     expect(await accounts.byLink('abc')).toBeNull();
   });
 
-  it('counts sign-in attempts per source and in total, for the current time slot', async () => {
+  it('counts sign-in attempts by name, for the current time slot', async () => {
     const storage = await open();
-    expect(await storage.countLogin('x', 1)).toEqual({ source: 1, total: 1 });
-    expect(await storage.countLogin('x', 1)).toEqual({ source: 2, total: 2 });
-    expect(await storage.countLogin('y', 1)).toEqual({ source: 1, total: 3 });
-    await storage.clearLogins('x');
-    expect(await storage.countLogin('x', 1)).toEqual({ source: 1, total: 4 });
-    expect(await storage.countLogin('x', 2)).toEqual({ source: 1, total: 1 });
+    expect([await storage.countLogin('x', 1), await storage.countLogin('x', 1), await storage.countLogin('y', 1)]).toEqual([1, 2, 1]);
+    await storage.clearLogins(['x']);
+    expect([await storage.countLogin('x', 1), await storage.countLogin('y', 1)]).toEqual([1, 2]);
+    expect(await storage.countLogin('y', 2)).toBe(1);
+  });
+
+  it('does some things only once', async () => {
+    const storage = await open();
+    expect([await storage.once('a'), await storage.once('a'), await storage.once('b')]).toEqual([true, false, true]);
   });
 
   it('remembers server settings and push subscriptions', async () => {

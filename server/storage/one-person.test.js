@@ -36,6 +36,7 @@ const STORAGES = {
 
 const project = (id, members) => ({ c: 'projects', d: { id, name: id, ...(members ? { members } : {}) } });
 const task = (id, projectId = 'p', title = id) => ({ c: 'tasks', d: { id, projectId, title } });
+const patch = (c, d) => ({ c, d, patch: true });
 const change = (...put) => ({ put, del: [] });
 const remove = (...ids) => ({ put: [], del: ids.map((id) => ({ c: id.startsWith('p') ? 'projects' : 'tasks', id })) });
 const titlesOf = async (store) => (await store.state()).collections.tasks.map((t) => t.title).sort();
@@ -63,6 +64,34 @@ describe.each(Object.keys(STORAGES))('%s storage, for one person', (kind) => {
     expect(second.base).toBe(first.version);
     expect(await store.state(second.version)).toEqual({ version: second.version, collections: null });
     expect((await store.state(first.version)).version).toBe(second.version);
+  });
+
+  it('changes single fields, and leaves what someone else changed on the same record', async () => {
+    const store = await open();
+    await store.apply(change({ c: 'tasks', d: { id: 'a', projectId: 'p', title: 'Old', notes: '', tags: ['x'] } }));
+    await store.apply(change(patch('tasks', { id: 'a', notes: 'From the phone' })));
+    const { refused } = await store.apply(change(patch('tasks', { id: 'a', title: 'From the laptop', tags: [] })));
+    expect(refused).toEqual([]);
+    expect((await store.state()).collections.tasks).toEqual([{ id: 'a', projectId: 'p', title: 'From the laptop', notes: 'From the phone', tags: [] }]);
+  });
+
+  it('doesn’t bring back a deleted record for a late edit, and says so', async () => {
+    const store = await open();
+    await store.apply(change(task('a'), task('b')));
+    await store.apply(remove('a'));
+    const late = await store.apply(change(patch('tasks', { id: 'a', title: 'Late' }), patch('tasks', { id: 'b', title: 'In time' }), patch('tasks', { id: 'never', title: '?' })));
+    expect(late.refused).toEqual([{ c: 'tasks', id: 'a' }, { c: 'tasks', id: 'never' }]);
+    expect(await titlesOf(store)).toEqual(['In time']);
+    // Undoing the deletion sends the whole record, which does bring it back.
+    expect((await store.apply(change(task('a', 'p', 'Back')))).refused).toEqual([]);
+    expect(await titlesOf(store)).toEqual(['Back', 'In time']);
+  });
+
+  it('makes settings that don’t exist yet out of the first field changed', async () => {
+    const store = await open();
+    await store.apply(change(patch('meta', { id: 'prefs', favorites: ['p'] })));
+    await store.apply(change(patch('meta', { id: 'prefs', weekStartsOn: 0 })));
+    expect((await store.state()).collections.meta).toEqual([{ id: 'prefs', favorites: ['p'], weekStartsOn: 0 }]);
   });
 
   it('keeps a copy of how things were before each day’s first change', async () => {

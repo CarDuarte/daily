@@ -6,16 +6,17 @@
 // saved something, and sync() fetches it, keeping the edits that are still waiting on top.
 
 import { errorMessage, toast } from '../actions/feedback';
+import { onlyCounts } from '../lib/automations';
 import { todayKey } from '../lib/dates';
 import { buildSeed } from '../lib/logic';
 import { applyChanges, everything, fromServer, toCollections } from '../lib/wire';
 import { dbAtom, openTaskAtom, sessionAtom, storageAtom, syncAtom } from '../state';
 import type { Changes, DB, Notice, RawCollections, SaveResult, SessionInfo } from '../types';
-import { api, ApiError, setUser } from './api';
+import { api, ApiError, byteLength, setUser } from './api';
 import * as copy from './cache';
 import * as outbox from './outbox';
 
-const MAX_REQUEST_CHARS = 2_000_000;
+const MAX_REQUEST_BYTES = 2_000_000;
 const MAX_RETRY_SECONDS = 60;
 /** With other people around, changes are looked for this often, as long as someone is using the page. */
 const POLL_MS = 45_000;
@@ -29,6 +30,22 @@ let lastChecked = 0;
 let lastActive = 0;
 let failures = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Ends a sync that was still going when someone else signed in, or you signed out. */
+class SomeoneElse extends Error {}
+
+/** Waits for the server's answer, which only counts if this tab still shows the same person's data. */
+async function answer<T>(request: Promise<T>): Promise<T> {
+  const who = userId;
+  const result = await request.then(
+    (value) => () => value,
+    (err: unknown) => () => {
+      throw err;
+    },
+  );
+  if (who !== userId) throw new SomeoneElse();
+  return result();
+}
 
 // ---------- saving
 
@@ -50,9 +67,12 @@ async function deliver() {
     if (!waiting.length) return;
     showStatus('saving');
     const entries = oneByOne ? waiting.slice(0, 1) : waiting;
+    const changes = outbox.merge(entries);
     try {
-      for (const part of inParts(outbox.merge(entries))) accept(await api.batch(part));
+      const refused = [];
+      for (const part of inParts(changes)) refused.push(...accept(await answer(api.batch(part))));
       outbox.remove(entries);
+      if (refused.length) await startOver(explain(changes, refused));
     } catch (err) {
       if (!(err instanceof ApiError && err.refused)) {
         outbox.compact(waiting);
@@ -63,33 +83,55 @@ async function deliver() {
         continue;
       }
       outbox.remove(entries);
-      await forgetCopy();
-      toast(`A change couldn’t be saved: ${err.message}`, 'error');
+      await startOver(`A change couldn’t be saved: ${err.message}`);
     }
   }
 }
 
-function accept({ base, version: next }: SaveResult) {
+type Refused = NonNullable<SaveResult['refused']>;
+
+function accept({ base, version: next, refused = [] }: SaveResult): Refused {
   if (base === version) version = next;
   else behind = true;
   tell({ type: 'saved', base, version: next });
+  return refused;
+}
+
+/** Names what was deleted, or isn't shared any more, before a change to it arrived. */
+function explain({ put }: Changes, refused: Refused): string | null {
+  const db = dbAtom.get();
+  const lost = put.filter((p) => ['projects', 'groups', 'tasks', 'automations'].includes(p.c) && !onlyCounts(p) && refused.some((r) => r.c === p.c && r.id === p.d.id));
+  if (!lost.length) return null;
+  const [{ c, d }] = lost;
+  const name = c === 'tasks' ? db?.tasks.find((t) => t.id === d.id)?.title : c === 'projects' ? db?.projects.find((p) => p.id === d.id)?.name : undefined;
+  return lost.length === 1 && name
+    ? `“${name}” was deleted or is no longer shared with you, so your change to it wasn’t saved.`
+    : 'Some changes weren’t saved, because what they were about was deleted or is no longer shared with you.';
+}
+
+/** Loads everything again, in all tabs, because they show something the server doesn't have. */
+async function startOver(message: string | null) {
+  if (message) toast(message, 'error');
+  await forgetCopy();
+  tell({ type: 'replaced' });
 }
 
 /** Splits a large change so each request stays under the server's size limit. */
-export function inParts(changes: Changes, maxChars = MAX_REQUEST_CHARS): Changes[] {
+export function inParts(changes: Changes, maxBytes = MAX_REQUEST_BYTES): Changes[] {
   const parts: Changes[] = [{ put: [], del: changes.del }];
-  let size = 0;
-  for (const put of changes.put) {
-    const length = JSON.stringify(put).length;
-    if (size && size + length > maxChars) {
+  let size = changes.del.length ? byteLength(JSON.stringify(changes.del)) : 0;
+  const makeRoom = (value: object) => {
+    const length = byteLength(JSON.stringify(value));
+    if (size && size + length > maxBytes) {
       parts.push({ put: [], del: [] });
       size = 0;
     }
-    parts[parts.length - 1].put.push(put);
     size += length;
-  }
+    return parts[parts.length - 1];
+  };
+  for (const put of changes.put) makeRoom(put).put.push(put);
   // Last, so a notification never arrives before the thing it is about.
-  if (changes.notify?.length) parts[parts.length - 1].notify = changes.notify;
+  if (changes.notify?.length) makeRoom(changes.notify).notify = changes.notify;
   return parts;
 }
 
@@ -99,10 +141,13 @@ const withWaiting = (db: DB) => outbox.list().reduce((next, entry) => applyChang
 
 async function pull(): Promise<void> {
   const db = dbAtom.get();
-  const state = await api.state(db ? version : null);
+  const state = await answer(api.state(db ? version : null));
   behind = false;
   lastChecked = Date.now();
-  if (state.unchanged) return;
+  if (state.unchanged) {
+    version = state.version; // Newer when something changed that you can't see.
+    return;
+  }
   if (state.changes) {
     if (!db) return;
     dbAtom.set(withWaiting(applyChanges(db, state.changes)));
@@ -114,7 +159,7 @@ async function pull(): Promise<void> {
       if (db) return;
       // First run: store the welcome data. Fixed ids keep a second tab from duplicating it.
       // Loading it afterwards keeps any records that were stored before the settings existed.
-      await api.batch(everything(buildSeed(todayKey(), sessionAtom.get()?.user)));
+      await answer(api.batch(everything(buildSeed(todayKey(), sessionAtom.get()?.user))));
       return pull();
     }
     dbAtom.set(withWaiting(fresh));
@@ -215,7 +260,7 @@ export function sync(goal: Goal = 'deliver'): Promise<void> {
         });
         succeeded();
       } catch (err) {
-        failed(err);
+        if (!(err instanceof SomeoneElse)) failed(err);
       }
     }
   })().finally(() => {
@@ -229,10 +274,13 @@ export function refreshIfStale(maxAgeMs = 30_000) {
 }
 
 /** One tab at a time, so changes arrive in order and a refresh never misses one on its way. */
-function exclusively<T>(work: () => Promise<T>): Promise<T> {
-  return typeof navigator !== 'undefined' && navigator.locks
-    ? (navigator.locks.request(`daily-sync-${userId}`, work) as Promise<T>)
-    : work();
+async function exclusively<T>(work: () => Promise<T>): Promise<T> {
+  const who = userId;
+  const begin = async () => {
+    if (who !== userId) throw new SomeoneElse();
+    return work();
+  };
+  return typeof navigator !== 'undefined' && navigator.locks ? (navigator.locks.request(`daily-sync-${who}`, begin) as Promise<T>) : begin();
 }
 
 function succeeded() {
@@ -269,6 +317,8 @@ export async function replacedOnServer() {
 export function signedOut() {
   clearTimeout(retryTimer);
   void forgetCopy();
+  userId = '';
+  setUser(null);
   openTaskAtom.set(null);
   dbAtom.set(null);
   sessionAtom.set({ accounts: true, setup: null, configError: null, user: null });
@@ -318,6 +368,10 @@ function openChannel() {
 
 /** Starts looking for changes made elsewhere. Call once. */
 export function listen() {
+  // Closing the tab is fine, unless the browser had no room to keep what is still waiting.
+  window.addEventListener('beforeunload', (event) => {
+    if (outbox.hasUnstored()) event.preventDefault();
+  });
   window.addEventListener('online', () => void sync('refresh'));
   window.addEventListener('focus', () => refreshIfStale());
   document.addEventListener('visibilitychange', () => {

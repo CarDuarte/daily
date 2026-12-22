@@ -67,6 +67,8 @@ async function enter(request: () => Promise<unknown>): Promise<string | null> {
 
 export const login = (name: string, password: string) => enter(() => api.login(name, password));
 export const createFirstAccount = (account: Parameters<typeof api.setup>[0]) => enter(() => api.setup(account));
+/** A new password for the first account, whom nobody else can send a link. */
+export const recoverFirstAccount = (code: string, password: string) => enter(() => api.recover(code, password));
 export const acceptInvite = (token: string, password: string) => enter(() => api.acceptInvite(token, password));
 
 export async function logout() {

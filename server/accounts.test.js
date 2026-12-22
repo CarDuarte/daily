@@ -64,6 +64,33 @@ describe('the first account', () => {
   });
 });
 
+describe('a forgotten password of the first account', () => {
+  const NEW_CODE = 'another long code';
+  const fresh = 'a brand new password';
+
+  it('is replaced with a setup code that wasn’t used before', async () => {
+    const { storage, ana } = await openWithTwo();
+    const visit = async (setupCode) => {
+      const server = await serve(createApp({ storage, setupCode, publicDeployment: true, passwordCost: COST }));
+      cleanups.push(server.close);
+      return server.client();
+    };
+    // The code left over from the setup opens nothing, and neither does having none.
+    expect((await (await visit(CODE)).post('/setup/password', { code: CODE, password: fresh })).status).toBe(409);
+    expect((await (await visit('')).post('/setup/password', { code: '', password: fresh })).status).toBe(503);
+
+    const later = await visit(NEW_CODE);
+    expect((await later.post('/setup/password', { code: CODE, password: fresh })).status).toBe(401);
+    expect((await later.post('/setup/password', { code: NEW_CODE, password: 'short' })).status).toBe(400);
+    expect((await later.post('/setup/password', { code: NEW_CODE, password: fresh })).status).toBe(200);
+    expect((await later.get('/session')).body.user.id).toBe('owner');
+    expect((await ana.get('/state')).status).toBe(401); // signed out everywhere else
+    expect((await later.post('/login', { login: 'ana@example.com', password: PASSWORD })).status).toBe(401);
+    expect((await later.post('/login', { login: 'ana@example.com', password: fresh })).status).toBe(200);
+    expect((await later.post('/setup/password', { code: NEW_CODE, password: 'yet another password' })).status).toBe(409);
+  });
+});
+
 describe('signing in', () => {
   it('serves nothing without a session, and reads no large body before one', async () => {
     const { client } = await openWithTwo();
@@ -110,6 +137,21 @@ describe('signing in', () => {
     expect((await client().post('/login', right, from('2.2.2.2'))).status).toBe(200);
   });
 
+  it('counts one home with IPv6 as one visitor', async () => {
+    const { client } = await openWithTwo();
+    const guess = (ip) => client().post('/login', { login: 'ana@example.com', password: 'a wild guess' }, from(ip));
+    for (let i = 0; i < 10; i++) expect((await guess(`2001:db8:0:7::${i}`)).status).toBe(401);
+    expect((await guess('2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd')).status).toBe(429);
+    expect((await guess('2001:db8:0:8::1')).status).toBe(401);
+  });
+
+  it('asks the database only once whether there is an account, however many visitors come', async () => {
+    const { storage, client } = await openWithTwo();
+    const count = vi.spyOn(storage.accounts, 'count');
+    for (let i = 0; i < 5; i++) expect((await client().get('/session')).body.setup).toBeNull();
+    expect(count.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
   it('keeps database errors from people who aren’t signed in', async () => {
     const { storage, client } = await open();
     storage.countLogin = async () => {
@@ -125,28 +167,37 @@ describe('signing in', () => {
 describe('the sign-in limit', () => {
   const storage = () => {
     const counts = new Map();
-    const add = (key) => counts.set(key, (counts.get(key) ?? 0) + 1).get(key);
     return {
-      countLogin: async (source, slot) => ({ source: add(`${slot}/${source}`), total: add(`${slot}/*`) }),
-      clearLogins: async (source) => void [...counts.keys()].filter((k) => k.endsWith(`/${source}`)).forEach((k) => counts.delete(k)),
+      countLogin: async (name, slot) => counts.set(`${slot}/${name}`, (counts.get(`${slot}/${name}`) ?? 0) + 1).get(`${slot}/${name}`),
+      clearLogins: async (names) => void [...counts.keys()].filter((k) => names.some((n) => k.endsWith(`/${n}`))).forEach((k) => counts.delete(k)),
     };
   };
+  const at = () => Date.parse('2026-11-03T10:01:00Z');
+  const guess = (address, secret = 'ana') => ({ address, secret, everyone: '' });
 
   it('forgets earlier typos after a successful sign-in, and blocks for one time slot at most', async () => {
     let time = Date.parse('2026-11-03T10:01:00Z');
     const throttle = createLoginThrottle(storage(), { now: () => time });
-    for (let i = 0; i < 9; i++) await throttle.attempt('me');
-    await throttle.succeeded('me');
-    for (let i = 0; i < 10; i++) await throttle.attempt('me');
-    await expect(throttle.attempt('me')).rejects.toMatchObject({ status: 429, message: expect.stringContaining('14 minutes') });
+    for (let i = 0; i < 9; i++) await throttle.attempt(guess('me'));
+    await throttle.succeeded(guess('me'));
+    for (let i = 0; i < 10; i++) await throttle.attempt(guess('me'));
+    await expect(throttle.attempt(guess('me'))).rejects.toMatchObject({ status: 429, message: expect.stringContaining('14 minutes') });
     time += 14 * 60_000;
-    await throttle.attempt('me');
+    await throttle.attempt(guess('me'));
   });
 
-  it('also covers guessing spread over many addresses', async () => {
-    const throttle = createLoginThrottle(storage(), { now: () => Date.parse('2026-11-03T10:01:00Z') });
-    for (let i = 0; i < 60; i++) await throttle.attempt(`address ${i}`);
-    await expect(throttle.attempt('one more')).rejects.toMatchObject({ status: 429 });
+  it('covers guessing one password from many addresses, without keeping others out', async () => {
+    const throttle = createLoginThrottle(storage(), { now: at });
+    for (let i = 0; i < 50; i++) await throttle.attempt(guess(`address ${i}`));
+    await expect(throttle.attempt(guess('one more'))).rejects.toMatchObject({ status: 429 });
+    await throttle.attempt(guess('one more', 'ben'));
+  });
+
+  it('doesn’t let one address use up everyone’s tries', async () => {
+    const store = storage();
+    // Each request may reach another copy of the server, which remembers nothing of the earlier ones.
+    for (let i = 0; i < 1500; i++) await createLoginThrottle(store, { now: at }).attempt(guess('attacker', `account ${i}`)).catch(() => {});
+    await createLoginThrottle(store, { now: at }).attempt(guess('me'));
   });
 });
 
@@ -162,6 +213,13 @@ describe('other people’s accounts', () => {
     expect((await eva.get('/session')).body.user).toMatchObject({ name: 'Eva', role: 'member' });
     expect((await client().post('/welcome', { token: body.token, password: PASSWORD })).status).toBe(401);
     expect((await ana.post('/accounts', { name: 'Eva 2', login: 'EVA@example.com', role: 'member' })).status).toBe(409);
+  });
+
+  it('start only once when a link is used twice at the same moment', async () => {
+    const { client, ana } = await openWithTwo();
+    const { body } = await ana.post('/accounts', { name: 'Eva', login: 'eva@example.com', role: 'member' });
+    const tries = await Promise.all(['first password', 'other password'].map((password) => client().post('/welcome', { token: body.token, password })));
+    expect(tries.map((t) => t.status).sort()).toEqual([200, 401]);
   });
 
   it('are managed by admins only', async () => {
@@ -205,6 +263,13 @@ describe('other people’s accounts', () => {
     expect((await phone.get('/state')).status).toBe(401);
     expect((await phone.post('/login', { login: 'ben@example.com', password: 'a brand new one' })).status).toBe(200);
   });
+
+  it('can’t be taken over with an old link once the password was changed', async () => {
+    const { client, ana, ben, benId } = await openWithTwo();
+    const { body } = await ana.post(`/accounts/${benId}/link`);
+    await ben.post('/account/password', { current: PASSWORD, next: 'a brand new one' });
+    expect((await client().post('/welcome', { token: body.token, password: 'from an old mail' })).status).toBe(401);
+  });
 });
 
 describe('passwords', () => {
@@ -215,6 +280,22 @@ describe('passwords', () => {
     expect(await checkPassword(PASSWORD, one)).toBe(true);
     expect(await checkPassword(`${PASSWORD} `, one)).toBe(false);
     expect(await checkPassword(PASSWORD, 'something else')).toBe(false);
+  });
+});
+
+describe('text the database can’t store', () => {
+  it('is cleaned on arrival, so it doesn’t hold up everything after it', async () => {
+    const { ana } = await openWithTwo();
+    const put = [{ c: 'projects', d: { id: 'p', name: 'Half an emoji \ud83d and a \0 character' } }];
+    expect((await ana.post('/batch', { put })).status).toBe(200);
+    expect((await ana.get('/state')).body.collections.projects[0].name).toBe('Half an emoji \ufffd and a  character');
+  });
+
+  it('is refused for good when it can’t be cleaned', async () => {
+    const { ana } = await openWithTwo();
+    const res = await ana.post('/batch', { put: [{ c: 'projects', d: { id: 'p', 'a\0b': 1 } }] });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toMatch(/can’t be stored/);
   });
 });
 
@@ -275,13 +356,35 @@ describe('the daily job', () => {
         return me === 'owner' ? { put: [{ c: 'inbox', d: { id: 'due', text: '1 task is due today' } }], del: [], notify: [] } : null;
       },
     };
-    const { client, ana } = await openWithTwo({ cronSecret: 'cron secret', loadRules: async () => rules });
+    const { client, ana } = await openWithTwo({ cronSecret: 'a long cron secret', loadRules: async () => rules });
     await ana.post('/batch', { put: [{ c: 'projects', d: { id: 'p' } }, { c: 'tasks', d: { id: 't', projectId: 'p' } }] });
     expect((await client().get('/cron/morning')).status).toBe(401);
     expect((await client().get('/cron/morning', { Authorization: 'Bearer wrong' })).status).toBe(401);
-    const ran = await client().get('/cron/morning', { Authorization: 'Bearer cron secret' });
+    const ran = await client().get('/cron/morning', { Authorization: 'Bearer a long cron secret' });
     expect(ran.body).toMatchObject({ ok: true, people: 2, notified: 1 });
     expect(seen.map((s) => s[1])).toEqual([1, 1]);
     expect((await ana.get('/unread')).body.notices[0].text).toBe('1 task is due today');
+  });
+
+  it('goes on when it fails for one person, and says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rules = {
+      morningChanges(collections, { me }) {
+        if (me === 'owner') throw new Error('odd data');
+        return { put: [{ c: 'inbox', d: { id: 'due', text: 'Due today' } }], del: [], notify: [] };
+      },
+    };
+    const { storage, client, ben } = await openWithTwo({ cronSecret: 'a long cron secret', loadRules: async () => rules });
+    storage.tidy = async () => {
+      throw new Error('timeout');
+    };
+    const ran = await client().get('/cron/morning', { Authorization: 'Bearer a long cron secret' });
+    expect([ran.status, ran.body.failed, ran.body.notified]).toEqual([500, 1, 1]);
+    expect((await ben.get('/unread')).body.notices).toHaveLength(1);
+  });
+
+  it('stays off with a secret that could be guessed', async () => {
+    const { client } = await open({ cronSecret: 'short' });
+    expect((await client().get('/cron/morning', { Authorization: 'Bearer short' })).status).toBe(503);
   });
 });

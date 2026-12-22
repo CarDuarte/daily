@@ -2,7 +2,7 @@
 // server is replaced by a small one in memory that keeps versions the way the real one does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildSeed } from '../lib/logic';
-import { applyChanges, everything, fromServer, toCollections } from '../lib/wire';
+import { applyChanges, everything, fromServer, recordOf, toCollections, toStore } from '../lib/wire';
 import type { Changes, DB, RawCollections, SessionInfo, Task, WireRecord } from '../types';
 
 vi.mock('./cache', () => ({ load: async () => null, save: async () => undefined, clear: async () => undefined }));
@@ -36,9 +36,10 @@ beforeEach(async () => {
     const refused = changes.put.some((p) => (p.d as unknown as Task).title === 'refuse me');
     if (refused) throw new modules.api.ApiError('Record is too large', 413, true);
     server.batches.push(structuredClone(changes));
+    const late = changes.put.filter((p) => p.patch && !recordOf(server.db, p.c, p.d.id)).map((p) => ({ c: p.c, id: p.d.id }));
     server.db = applyChanges(server.db, structuredClone(changes));
     server.version += 1;
-    return { base: String(server.version - 1), version: String(server.version) };
+    return { base: String(server.version - 1), version: String(server.version), refused: late };
   });
   vi.spyOn(api, 'state').mockImplementation(async (since) => {
     if (server.fail) throw server.fail();
@@ -59,12 +60,15 @@ const offline = () => new modules.api.ApiError('Could not reach the server.', 0)
 const screen = () => modules.state.dbAtom.get()!;
 const status = () => modules.state.syncAtom.get();
 const titleOf = (db: DB, id = 'seed-t1') => db.tasks.find((t) => t.id === id)?.title;
-const rename = (title: string, id = 'seed-t1') => modules.sync.save({ put: [{ c: 'tasks', d: { ...screen().tasks.find((t) => t.id === id)!, title } as Task }], del: [] });
+const editTask = (db: DB, id: string, patch: Partial<Task>) => toStore(db, { put: [{ c: 'tasks', d: { ...db.tasks.find((t) => t.id === id)!, ...patch } as Task }], del: [] });
+const rename = (title: string, id = 'seed-t1') => modules.sync.save(editTask(screen(), id, { title }));
 /** Someone else saves something directly on the server. */
-const elsewhere = (title: string, id: string) => {
-  server.db = applyChanges(server.db, { put: [{ c: 'tasks', d: { ...server.db.tasks.find((t) => t.id === id)!, title } as Task }], del: [] });
+const others = (changes: Changes) => {
+  server.db = applyChanges(server.db, changes);
   server.version += 1;
 };
+const elsewhere = (title: string, id: string) => others(editTask(server.db, id, { title }));
+const messages = () => modules.state.toastsAtom.get().map((t) => t.message).join('\n');
 
 describe('saving', () => {
   it('shows an edit at once and delivers it', async () => {
@@ -116,7 +120,7 @@ describe('saving', () => {
     expect([titleOf(server.db), titleOf(server.db, 'seed-t3')]).toEqual(['Fine', 'Also fine']);
     expect(titleOf(screen(), 'seed-t2')).toBe(titleOf(server.db, 'seed-t2'));
     expect(modules.outbox.size()).toBe(0);
-    expect(modules.state.toastsAtom.get().map((t) => t.message).join()).toMatch(/couldn’t be saved/);
+    expect(messages()).toMatch(/couldn’t be saved/);
   });
 
   it('keeps each person’s waiting edits apart', async () => {
@@ -157,6 +161,94 @@ describe('other people and devices', () => {
   });
 });
 
+describe('two people working on the same things', () => {
+  it('both keep what they changed on a task', async () => {
+    others(editTask(server.db, 'seed-t1', { notes: 'Theirs', statusId: 'done' }));
+    rename('Mine'); // on a screen that doesn't show their edit yet
+    await modules.sync.sync();
+    for (const db of [server.db, screen()]) expect(db.tasks[0]).toMatchObject({ title: 'Mine', notes: 'Theirs', statusId: 'done' });
+  });
+
+  it('hear when what they edit was deleted, and it stays deleted', async () => {
+    others({ put: [], del: [{ c: 'tasks', id: 'seed-t1' }] });
+    rename('Too late');
+    rename('In time', 'seed-t2');
+    await modules.sync.sync();
+    for (const db of [server.db, screen()]) expect([titleOf(db), titleOf(db, 'seed-t2')]).toEqual([undefined, 'In time']);
+    expect(messages()).toMatch(/“Too late” was deleted or is no longer shared with you/);
+    expect(modules.outbox.size()).toBe(0);
+  });
+
+  it('aren’t bothered about things that only are theirs', async () => {
+    server.db = { ...server.db, routines: [] };
+    server.version += 1;
+    const [routine] = screen().routines;
+    modules.sync.save(toStore(screen(), { put: [{ c: 'routines', d: { ...routine, name: 'Renamed' } as WireRecord }], del: [] }));
+    await modules.sync.sync();
+    expect(screen().routines).toEqual([]);
+    expect(messages()).toBe('');
+  });
+});
+
+describe('someone else signing in on this browser', () => {
+  const eva: SessionInfo = { ...session, user: { ...session.user!, id: 'eva' } };
+  const later = <T,>() => {
+    let resolve!: (value: T) => void;
+    return { promise: new Promise<T>((r) => (resolve = r)), resolve: (value: T) => resolve(value) };
+  };
+
+  it('doesn’t get to see an answer that was meant for the person before', async () => {
+    const answer = later<Awaited<ReturnType<typeof modules.api.api.state>>>();
+    vi.mocked(modules.api.api.state).mockReturnValueOnce(answer.promise);
+    const loading = modules.sync.sync('refresh');
+    await vi.advanceTimersByTimeAsync(1);
+    modules.sync.signedOut();
+    modules.sync.openFor(eva);
+    answer.resolve({ version: '99', collections: toCollections(server.db) as RawCollections, storage: { kind: 'postgres', location: null } });
+    await loading;
+    expect(modules.state.dbAtom.get()).toBeNull();
+    expect(status().problem).toBeNull();
+    await modules.sync.loadAll();
+    expect(screen().tasks).toHaveLength(8);
+  });
+
+  it('starts from their own version, whatever was still being saved', async () => {
+    const answer = later<Awaited<ReturnType<typeof modules.api.api.batch>>>();
+    vi.mocked(modules.api.api.batch).mockReturnValueOnce(answer.promise);
+    rename('Ana’s last edit');
+    await vi.advanceTimersByTimeAsync(1);
+    modules.sync.openFor(eva);
+    answer.resolve({ base: '1', version: '2' });
+    await vi.advanceTimersByTimeAsync(1);
+    vi.mocked(modules.api.api.state).mockClear();
+    await modules.sync.loadAll();
+    expect(modules.api.api.state).toHaveBeenCalledWith(null);
+    // The edit is still in Ana's outbox, in case it didn't arrive.
+    modules.sync.openFor(session);
+    expect(modules.outbox.size()).toBe(1);
+  });
+});
+
+describe('importing', () => {
+  it('waits until all edits reached the server, because they belong to the old data', async () => {
+    const { restoreBackup } = await import('../actions');
+    const restore = vi.spyOn(modules.api.api, 'restore').mockResolvedValue({ base: null, version: '9' });
+    server.fail = offline;
+    rename('Not saved yet');
+    const attempt = async () => {
+      const done = restoreBackup({ id: 'b', kind: 'manual', savedAt: '2026-11-03T10:00:00.000Z', counts: {} });
+      modules.state.confirmAtom.get()!.resolve(true);
+      return done;
+    };
+    expect(await attempt()).toBe(false);
+    expect(restore).not.toHaveBeenCalled();
+    expect(messages()).toMatch(/haven’t reached the server yet/);
+    server.fail = null;
+    await modules.sync.sync();
+    expect(await attempt()).toBe(true);
+  });
+});
+
 describe('the outbox', () => {
   it('splits what is too large for one request, with notifications last', () => {
     const all = everything(buildSeed('2026-11-03'));
@@ -166,6 +258,11 @@ describe('the outbox', () => {
     expect(parts.map((p) => p.notify?.length ?? 0)).toEqual([...parts.slice(1).map(() => 0), 1]);
   });
 
+  it('counts in bytes, because that is what the limits are about', () => {
+    const put = (id: string) => ({ c: 'tasks' as const, d: { id, title: '日本語'.repeat(100) } as WireRecord });
+    expect(modules.sync.inParts({ put: [put('a'), put('b')], del: [] }, 1500)).toHaveLength(2);
+  });
+
   it('merges entries so the last change of each record counts', () => {
     const put = (id: string, title: string) => ({ c: 'tasks' as const, d: { id, title } as WireRecord });
     const merged = modules.outbox.merge([
@@ -173,7 +270,7 @@ describe('the outbox', () => {
       { key: '2', changes: { put: [put('a', 'two')], del: [{ c: 'tasks', id: 'b' }] } },
       { key: '3', changes: { put: [put('c', 'back')], del: [{ c: 'tasks', id: 'c' }] } },
     ]);
-    expect(merged).toEqual({ put: [put('a', 'two'), put('c', 'back')], del: [{ c: 'tasks', id: 'b' }], notify: [] });
+    expect(merged).toEqual({ put: [put('a', 'two'), put('c', 'back')], del: [{ c: 'tasks', id: 'b' }] });
   });
 
   it('keeps changes in memory when the browser has no room for them', async () => {
@@ -216,17 +313,44 @@ describe('undo', () => {
     }
   });
 
-  it('leaves alone what someone else changed since', async () => {
+  it('leaves alone what someone else changed since, and takes back the rest', async () => {
     const { updateTasks, undo } = await load();
-    updateTasks(['seed-t1', 'seed-t2'], { priorityId: 'critical' });
+    updateTasks(['seed-t1', 'seed-t2', 'seed-t3'], { priorityId: 'critical' });
     await modules.sync.sync();
-    const theirs = { ...server.db.tasks.find((t) => t.id === 'seed-t2')!, title: 'Theirs', updatedAt: '2030-01-01T00:00:00.000Z' };
-    server.db = applyChanges(server.db, { put: [{ c: 'tasks', d: theirs }], del: [] });
-    server.version += 1;
+    const at = '2030-01-01T00:00:00.000Z';
+    others(editTask(server.db, 'seed-t2', { priorityId: null, updatedAt: at }));
+    others(editTask(server.db, 'seed-t3', { title: 'Theirs', updatedAt: at }));
     await modules.sync.sync('refresh');
     undo();
     expect(open().priorityId).toBe('high');
-    expect(screen().tasks.find((t) => t.id === 'seed-t2')).toMatchObject({ title: 'Theirs', priorityId: 'critical' });
+    expect(screen().tasks.find((t) => t.id === 'seed-t2')!.priorityId).toBeNull();
+    // Another title is no reason to keep the priority.
+    expect(screen().tasks.find((t) => t.id === 'seed-t3')).toMatchObject({ title: 'Theirs', priorityId: 'medium' });
+    expect(messages()).toMatch(/Some of it was changed again since/);
+  });
+
+  it('doesn’t mind that an automation ran again for someone else', async () => {
+    const { saveAutomation, setTaskDone, undo } = await load();
+    const rule = saveAutomation({ when: { on: 'status', value: 'done' }, then: [{ do: 'group', value: 'seed-tour-next' }] });
+    const before = open();
+    setTaskDone('seed-t1', true);
+    others({ put: [{ c: 'automations', d: { id: rule.id, runs: 7 } as WireRecord, patch: true }], del: [] });
+    await modules.sync.sync();
+    undo();
+    expect(open()).toEqual(before);
+    expect(messages()).not.toMatch(/changed again/);
+  });
+
+  it('gives back a deleted task as it was', async () => {
+    const { deleteTasks, undo } = await load();
+    const before = open();
+    deleteTasks(['seed-t1']);
+    await modules.sync.sync();
+    expect(titleOf(server.db)).toBeUndefined();
+    undo();
+    await modules.sync.sync();
+    expect(open()).toEqual(before);
+    expect(recordOf(server.db, 'tasks', 'seed-t1')).toEqual(recordOf(screen(), 'tasks', 'seed-t1'));
   });
 
   it('treats a burst of typing as one step', async () => {

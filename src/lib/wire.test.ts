@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { DB, RawCollections, Task } from '../types';
-import { buildSeed, defaultSettings } from './logic';
-import { applyChanges, everything, fromServer, normalizeSettings, recordOf, splitPersonal, toCollections } from './wire';
+import type { Automation, Changes, DB, Group, Project, Put, RawCollections, RawRecord, Task, WireRecord } from '../types';
+import { automationDefaults, buildSeed, defaultSettings, projectDefaults } from './logic';
+import { applyChanges, combine, everything, fromServer, normalizeSettings, recordOf, toCollections, toStore } from './wire';
 
 const load = (db: DB) => fromServer(JSON.parse(JSON.stringify(toCollections(db))) as RawCollections)!;
 const seed = buildSeed('2026-11-03');
@@ -40,6 +40,36 @@ describe('wire format', () => {
     expect(db.tasks[0]).toMatchObject({ ownerId: null, repeat: null, plannedFor: '2026-11-03' });
     expect(db.projects[0]).toMatchObject({ favorite: true, members: null });
     expect(db.groups[0].collapsed).toBe(true);
+  });
+
+  it('goes on using preferences from before there were accounts, except those changed since', () => {
+    const db = fromServer({
+      meta: [{ id: 'settings', weekStartsOn: 0, dailyGoalMinutes: 60 }, { id: 'prefs', dailyGoalMinutes: 90 }],
+      projects: [{ id: 'p', name: 'P', favorite: true }],
+    })!;
+    expect(db.settings).toMatchObject({ weekStartsOn: 0, dailyGoalMinutes: 90, favorites: ['p'] });
+  });
+
+  it('gives values nobody can use their default, so one odd record doesn’t break everyone’s screen', () => {
+    const odd = { id: 'x', projectId: 'p', groupId: 'g', title: null, tags: ['ok', 5, null], subtasks: [null, { id: 's', title: 'Fine' }, 'no'], dueDate: 'soon', progress: '50', updatedAt: 'whenever' };
+    const rule = (id: string, extra: object) => ({ id, ...automationDefaults(), createdAt: 'x', updatedAt: 'x', ...extra }) as unknown as RawRecord;
+    const db = fromServer({
+      meta: [{ id: 'settings' }],
+      projects: [{ id: 'p', name: 7, icon: {}, members: 'ana', checks: 'x' }],
+      tasks: [odd],
+      automations: [
+        rule('fine', { when: { on: 'due', days: 1 }, then: [{ do: 'priority', value: null }] }),
+        rule('no trigger', { when: null }),
+        rule('unknown trigger', { when: { on: 'constructor' } }),
+        rule('unknown action', { then: [{ do: 'explode' }, { do: 'add-tag', value: 'x' }] }),
+        rule('odd condition', { if: [{ field: 'status' }] }),
+      ],
+    })!;
+    expect(db.tasks[0]).toMatchObject({ title: 'New task', tags: ['ok'], subtasks: [{ id: 's', title: 'Fine', done: false }], dueDate: null, progress: 0 });
+    expect(Number.isNaN(Date.parse(db.tasks[0].updatedAt))).toBe(false);
+    expect(db.projects[0]).toMatchObject({ name: projectDefaults().name, icon: projectDefaults().icon, members: null, checks: {} });
+    expect(db.automations.map((a) => a.enabled)).toEqual([true, false, false, false, false]);
+    expect(db.automations[3].then).toEqual([{ do: 'add-tag', value: 'x' }]);
   });
 
   it('keeps stored people, dropping malformed ones', () => {
@@ -85,7 +115,7 @@ describe('personal fields on shared records', () => {
   const [project] = seed.projects;
 
   it('are stored apart, so planning a task doesn’t touch the task others see', () => {
-    const changes = splitPersonal(seed, { put: [{ c: 'tasks', d: { ...task, plannedFor: '2026-11-05', updatedAt: 'later' } as Task }], del: [] });
+    const changes = toStore(seed, { put: [{ c: 'tasks', d: { ...task, plannedFor: '2026-11-05', updatedAt: 'later' } as Task }], del: [] });
     expect(changes.put).toEqual([{ c: 'plans', d: { id: task.id, date: '2026-11-05' } }]);
     const planned = applyChanges(seed, changes);
     expect(planned.tasks[0].plannedFor).toBe('2026-11-05');
@@ -100,19 +130,91 @@ describe('personal fields on shared records', () => {
   });
 
   it('cover starred projects and folded groups', () => {
-    const changes = splitPersonal(seed, {
+    const changes = toStore(seed, {
       put: [
         { c: 'projects', d: { ...project, favorite: true } as never },
         { c: 'groups', d: { ...seed.groups[0], collapsed: true, name: 'Renamed' } as never },
       ],
       del: [],
     });
-    expect(changes.put.map((p) => p.c)).toEqual(['groups', 'meta']);
-    expect(changes.put[0].d).not.toHaveProperty('collapsed');
+    expect(changes.put).toEqual([
+      { c: 'groups', patch: true, d: { id: seed.groups[0].id, name: 'Renamed', updatedAt: seed.groups[0].updatedAt } },
+      { c: 'meta', patch: true, d: { id: 'prefs', favorites: [project.id], collapsed: [seed.groups[0].id] } },
+    ]);
     const next = applyChanges(seed, changes);
     expect(next.settings).toMatchObject({ favorites: [project.id], collapsed: [seed.groups[0].id] });
     expect(next.projects[0].favorite).toBe(true);
     expect(next.groups[0]).toMatchObject({ collapsed: true, name: 'Renamed' });
     expect(recordOf(next, 'projects', project.id)).not.toHaveProperty('favorite');
+  });
+});
+
+describe('what is stored of a change', () => {
+  const [task, other] = seed.tasks;
+  const edit = (db: DB, patch: Partial<Task>, id = task.id): Changes =>
+    toStore(db, { put: [{ c: 'tasks', d: { ...db.tasks.find((t) => t.id === id)!, updatedAt: 'later', ...patch } as Task }], del: [] });
+
+  it('is only the fields that differ', () => {
+    expect(edit(seed, { title: 'New', tags: [...task.tags] }).put).toEqual([{ c: 'tasks', patch: true, d: { id: task.id, title: 'New', updatedAt: 'later' } }]);
+    expect(edit(seed, {}).put).toEqual([]);
+    const added = { ...task, id: 'new' };
+    expect(toStore(seed, { put: [{ c: 'tasks', d: added }], del: [] }).put).toEqual([{ c: 'tasks', d: recordOf(applyChanges(seed, { put: [{ c: 'tasks', d: added }], del: [] }), 'tasks', 'new') }]);
+  });
+
+  it('leaves what others changed at the same time, whoever saves first', () => {
+    const mine = edit(seed, { statusId: 'done', progress: 100 });
+    const theirs = edit(seed, { notes: 'Found the cause', title: 'Better title' });
+    for (const order of [[mine, theirs], [theirs, mine]]) {
+      expect(order.reduce(applyChanges, seed).tasks[0]).toMatchObject({ statusId: 'done', progress: 100, notes: 'Found the cause', title: 'Better title' });
+    }
+  });
+
+  it('doesn’t open up a project again that someone made private meanwhile', () => {
+    const [project] = seed.projects;
+    const renamed = toStore(seed, { put: [{ c: 'projects', d: { ...project, name: 'Renamed' } as Project }], del: [] });
+    const madePrivate = applyChanges(seed, toStore(seed, { put: [{ c: 'projects', d: { ...project, members: ['ana'] } as Project }], del: [] }));
+    expect(applyChanges(madePrivate, renamed).projects[0]).toMatchObject({ name: 'Renamed', members: ['ana'] });
+  });
+
+  it('doesn’t bring back what someone deleted meanwhile', () => {
+    const without = applyChanges(seed, { put: [], del: [{ c: 'tasks', id: task.id }] });
+    expect(applyChanges(without, edit(seed, { title: 'Too late' })).tasks.map((t) => t.id)).not.toContain(task.id);
+  });
+
+  it('joins what a person and an automation change on the same record', () => {
+    const rule = { ...automationDefaults(), id: 'r', createdAt: '', updatedAt: '' } as Automation;
+    const db = { ...seed, automations: [rule] };
+    const put: Put[] = [{ c: 'automations', d: { ...rule, then: [{ do: 'add-tag', value: 'new name' }] } as Automation }, { c: 'automations', d: { ...rule, runs: 1 } as Automation }];
+    expect(applyChanges(db, toStore(db, { put, del: [] })).automations[0]).toMatchObject({ then: [{ value: 'new name' }], runs: 1 });
+  });
+
+  it('gives the same when joined as when done one by one', () => {
+    let state = 11;
+    const random = (n: number) => (state = (state * 48271) % 2147483647) % n;
+    const ids = [task.id, other.id, 'new1', 'new2'];
+    const fields = ['title', 'notes', 'ownerId'] as const;
+    const step = (): Changes => {
+      const id = ids[random(ids.length)];
+      const value = { [fields[random(3)]]: String(random(50)) };
+      const { plannedFor: _, ...whole } = { ...task, id };
+      const change = [
+        { put: [{ c: 'tasks' as const, d: { ...whole, ...value } as WireRecord }], del: [] },
+        { put: [{ c: 'tasks' as const, d: { id, ...value }, patch: true as const }], del: [] },
+        { put: [], del: [{ c: 'tasks' as const, id }] },
+        { put: [{ c: 'meta' as const, d: { id: 'prefs', weekStartsOn: random(2) } as WireRecord, patch: true as const }], del: [] },
+      ];
+      return change[[0, 1, 1, 1, 2, 3][random(6)]];
+    };
+    const content = (db: DB) => [[...db.tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), db.settings];
+    for (let round = 0; round < 300; round++) {
+      const steps = Array.from({ length: 1 + random(7) }, step);
+      expect(content(applyChanges(seed, combine(steps)))).toEqual(content(steps.reduce(applyChanges, seed)));
+    }
+  });
+
+  it('works for groups and projects too', () => {
+    const [group] = seed.groups;
+    const changes = toStore(seed, { put: [{ c: 'groups', d: { ...group, color: 'red' } as Group }], del: [] });
+    expect(changes.put[0]).toMatchObject({ c: 'groups', patch: true, d: { id: group.id, color: 'red' } });
   });
 });

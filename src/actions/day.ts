@@ -3,6 +3,7 @@
 import { categoricalAt } from '../lib/colors';
 import { newId } from '../lib/ids';
 import { nextOrder, routineDefaults } from '../lib/logic';
+import { toStore } from '../lib/wire';
 import { save } from '../sync/sync';
 import type { Changes, Routine } from '../types';
 import { commit, db, del, now, put, toastUndo } from './store';
@@ -66,7 +67,7 @@ export function setDayNote(date: string, text: string) {
 export function markRead(ids: Iterable<string>) {
   const wanted = new Set(ids);
   const unread = db().inbox.filter((n) => wanted.has(n.id) && !n.read);
-  if (unread.length) save({ put: unread.map((n) => put('inbox', { ...n, read: true })), del: [] });
+  if (unread.length) save(toStore(db(), { put: unread.map((n) => put('inbox', { ...n, read: true })), del: [] }));
 }
 
 export function clearInbox() {

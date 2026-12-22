@@ -74,6 +74,16 @@ export function createPostgresAccounts(query, transaction) {
       }
     },
 
+    /** Uses up an invite link to set a password; false when it was used a moment ago. */
+    async takeLink(link, password) {
+      const rows = await query(
+        `update daily_accounts set password = $2::text, link = null, link_expires = null
+         where link = $1::text and link_expires > now() and not disabled returning id`,
+        [link, password],
+      );
+      return rows.length > 0;
+    },
+
     async remove(id) {
       await query('delete from daily_accounts where id = $1::text', [id]);
     },

@@ -1,8 +1,7 @@
 // Everything before you are signed in: signing in, making the first account, accepting an invite.
 
-
 import { useEffect, useState, type ReactNode } from 'react';
-import { acceptInvite, createFirstAccount, errorMessage, login } from '../actions';
+import { acceptInvite, createFirstAccount, errorMessage, login, recoverFirstAccount } from '../actions';
 import { BrandMark } from '../components/ui';
 import { api } from '../sync/api';
 
@@ -61,6 +60,11 @@ function SignInCard({
 }
 
 export function LoginPage() {
+  const [recovering, setRecovering] = useState(false);
+  return recovering ? <RecoverCard onBack={() => setRecovering(false)} /> : <SignIn onForgotten={() => setRecovering(true)} />;
+}
+
+function SignIn({ onForgotten }: { onForgotten: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   return (
@@ -73,7 +77,36 @@ export function LoginPage() {
         <span>Password</span>
         <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </label>
-      <p className="hint">Forgot it? Someone who manages accounts can send you a link to choose a new one.</p>
+      <p className="hint">
+        Forgot it? Someone who manages accounts can send you a link to choose a new one. For the first account,{' '}
+        <button type="button" className="link-btn" onClick={onForgotten}>
+          use a setup code
+        </button>
+        .
+      </p>
+    </SignInCard>
+  );
+}
+
+function RecoverCard({ onBack }: { onBack: () => void }) {
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  return (
+    <SignInCard
+      intro="Choose a new password for the first account."
+      button="Save and sign in"
+      ready={code !== '' && password.length >= MIN_PASSWORD}
+      onSubmit={() => recoverFirstAccount(code, password)}
+    >
+      <label className="field">
+        <span>New setup code</span>
+        <input className="input" type="password" autoComplete="off" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
+        <span className="hint">Set a new SETUP_CODE in Vercel, deploy again, and enter it here. Each code works once.</span>
+      </label>
+      <NewPassword label="New password" value={password} onChange={setPassword} />
+      <button type="button" className="link-btn" onClick={onBack}>
+        Back to signing in
+      </button>
     </SignInCard>
   );
 }

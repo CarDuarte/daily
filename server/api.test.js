@@ -57,7 +57,7 @@ describe('API on your own computer, with file storage', () => {
     const client = await open();
     const notes = 'the same words again and again '.repeat(400);
     const saved = (await client.post('/batch', { put: [{ c: 'tasks', d: { id: 't1', notes } }] })).body;
-    expect(saved).toEqual({ ok: true, base: expect.any(String), version: expect.any(String) });
+    expect(saved).toEqual({ ok: true, base: expect.any(String), version: expect.any(String), refused: [] });
     expect((await client.get(`/state?since=${saved.version}`)).body).toEqual({ unchanged: true, version: saved.version });
     const behind = await client.get(`/state?since=${saved.base}`);
     expect(behind.headers.get('content-encoding')).toBe('gzip');
@@ -95,6 +95,23 @@ describe('API on your own computer, with file storage', () => {
     expect((await client.post('/batch', { notify: [{ to: 'x' }] })).status).toBe(400);
     expect((await client.post('/batch', '{"put":[]}', { 'Content-Type': 'text/plain' })).status).toBe(415);
     expect((await client.post('/batch', '{not json')).status).toBe(400);
+    // Nobody could open such a project, and without settings nobody could open anything.
+    expect((await client.post('/batch', { put: [{ c: 'projects', d: { id: 'p', members: [] } }] })).status).toBe(400);
+    expect((await client.post('/batch', { del: [{ c: 'meta', id: 'settings' }] })).status).toBe(400);
+  });
+
+  it('joins several changes of one record, and says which came too late', async () => {
+    const client = await open();
+    await client.post('/batch', { put: [{ c: 'tasks', d: { id: 't', title: 'Old', notes: '' } }] });
+    const put = [
+      { c: 'tasks', patch: true, d: { id: 't', title: 'New' } },
+      { c: 'tasks', patch: true, d: { id: 't', notes: 'Too' } },
+      { c: 'tasks', patch: true, d: { id: 'gone', title: 'Late' } },
+      { c: 'tasks', d: { id: 'made', title: 'Made' } },
+      { c: 'tasks', patch: true, d: { id: 'made', title: 'Made and changed' } },
+    ];
+    expect((await client.post('/batch', { put })).body.refused).toEqual([{ c: 'tasks', id: 'gone' }]);
+    expect((await client.get('/state')).body.collections.tasks).toEqual([{ id: 't', title: 'New', notes: 'Too' }, { id: 'made', title: 'Made and changed' }]);
   });
 
   it('has no accounts, push or daily job to offer', async () => {

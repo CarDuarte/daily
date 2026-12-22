@@ -46,6 +46,7 @@ export function createPush(storage, { contact, fetch = globalThis.fetch, now = D
               const res = await fetch(endpoint, {
                 method: 'POST',
                 headers: { Authorization: authorization(jwk, endpoint), TTL: '86400', Topic: 'daily', Urgency: 'normal' },
+                redirect: 'manual', // They have no reason to send us elsewhere.
                 signal: AbortSignal.timeout(TIMEOUT_MS),
               });
               if (res.status === 404 || res.status === 410) gone.push(endpoint);

@@ -106,7 +106,7 @@ function Rule({ rule, db, onEdit }: { rule: Automation; db: DB; onEdit: () => vo
         role="switch"
         className="switch"
         checked={rule.enabled}
-        onChange={(e) => saveAutomation({ ...rule, enabled: e.target.checked })}
+        onChange={(e) => saveAutomation({ id: rule.id, when: rule.when, then: rule.then, enabled: e.target.checked })}
         aria-label={`${rule.enabled ? 'Turn off' : 'Turn on'}: ${sentence(description)}`}
       />
       <div className="grow min0">

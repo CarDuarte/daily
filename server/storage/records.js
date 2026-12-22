@@ -74,9 +74,16 @@ function checkRecord(d, maxChars = MAX_RECORD_CHARS) {
   if (JSON.stringify(d).length > maxChars) throw new HttpError(413, `Record "${d.id}" is too large`);
 }
 
+/** An empty list would lock everyone out of the project for good. */
+function checkMembers({ members }) {
+  if (!Array.isArray(members)) return;
+  if (!members.length || !members.every((id) => typeof id === 'string')) throw new HttpError(400, 'A private project needs someone who can see it');
+}
+
 /**
- * Validates a batch: { put: [{ c, d }], del: [{ c, id }], notify: [{ to, d }] }. Later entries for
- * the same key win. `notify` leaves a notification for someone else.
+ * Validates a batch: { put: [{ c, d, patch }], del: [{ c, id }], notify: [{ to, d }] }. A put with
+ * `patch` changes only the fields in `d`, of a record that exists. Later entries for the same
+ * key win. `notify` leaves a notification for someone else.
  */
 export function parseChanges(body) {
   const { put = [], del = [], notify = [] } = body ?? {};
@@ -86,12 +93,17 @@ export function parseChanges(body) {
   for (const p of put) {
     checkCollection(p?.c);
     checkRecord(p.d);
-    puts.set(`${p.c}/${p.d.id}`, { c: p.c, d: p.d });
+    if (p.c === 'projects') checkMembers(p.d);
+    const key = `${p.c}/${p.d.id}`;
+    const earlier = puts.get(key);
+    if (!p.patch) puts.set(key, { c: p.c, d: p.d });
+    else puts.set(key, earlier ? { ...earlier, d: { ...earlier.d, ...p.d } } : { c: p.c, d: p.d, patch: true });
   }
   const dels = new Map();
   for (const x of del) {
     checkCollection(x?.c);
     checkId(x.id);
+    if (x.c === 'meta') throw new HttpError(400, 'Settings can be changed, but not deleted');
     dels.set(`${x.c}/${x.id}`, { c: x.c, id: x.id });
   }
   const notices = new Map();

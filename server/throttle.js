@@ -1,12 +1,17 @@
 import { HttpError } from './storage/records.js';
 
 const SLOT_MS = 15 * 60 * 1000;
-const MAX_PER_SOURCE = 10;
-const MAX_IN_TOTAL = 60;
+
+/**
+ * How many tries there are in a quarter of an hour: from one address, at one secret (such as one
+ * person's password) and by everyone together. The first is checked first, so a single address
+ * can't use up the tries that others share.
+ */
+const LIMITS = { address: 10, secret: 50, everyone: 1000 };
 
 /**
  * Limits password guessing. Attempts are counted in storage, because on Vercel every request may
- * reach a different copy of the server. Once a source is blocked that is remembered here too, so
+ * reach a different copy of the server. Once something is blocked that is remembered here too, so
  * someone hammering the form doesn't cost a database query each time.
  */
 export function createLoginThrottle(store, { now = Date.now } = {}) {
@@ -17,25 +22,26 @@ export function createLoginThrottle(store, { now = Date.now } = {}) {
     throw new HttpError(429, `Too many sign-in attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`);
   }
 
+  function block(key, until) {
+    for (const [old, end] of blockedUntil) if (end <= now()) blockedUntil.delete(old);
+    blockedUntil.set(key, until);
+    reject(until);
+  }
+
   return {
-    /** Call before checking a password; throws when there were too many attempts. */
-    async attempt(source) {
-      for (const name of [source, '*']) {
-        const until = blockedUntil.get(name) ?? 0;
-        if (until > now()) reject(until);
-        blockedUntil.delete(name);
-      }
+    /** Call before checking a secret, with the names to count it under: { address, secret, everyone }. */
+    async attempt(names) {
       const slot = Math.floor(now() / SLOT_MS);
-      const attempts = await store.countLogin(source, slot);
-      const end = (slot + 1) * SLOT_MS;
-      if (attempts.total > MAX_IN_TOTAL) blockedUntil.set('*', end);
-      if (attempts.source > MAX_PER_SOURCE) blockedUntil.set(source, end);
-      if (attempts.total > MAX_IN_TOTAL || attempts.source > MAX_PER_SOURCE) reject(end);
+      const counted = Object.keys(LIMITS).filter((kind) => kind in names).map((kind) => [`${kind} ${names[kind]}`, LIMITS[kind]]);
+      for (const [key] of counted) if ((blockedUntil.get(key) ?? 0) > now()) reject(blockedUntil.get(key));
+      for (const [key, max] of counted) {
+        if ((await store.countLogin(key, slot)) > max) block(key, (slot + 1) * SLOT_MS);
+      }
     },
 
-    /** Call after a successful sign-in, so earlier typos don't count any more. */
-    async succeeded(source) {
-      await store.clearLogins(source);
+    /** Call when the secret was right, so earlier typos don't count any more. */
+    async succeeded(names) {
+      await store.clearLogins(['address', 'secret'].filter((kind) => kind in names).map((kind) => `${kind} ${names[kind]}`));
     },
   };
 }

@@ -2,13 +2,12 @@
 // next occurrence of a repeating task, notifications), remembers how to undo all of it as one
 // step, shows it at once and saves it.
 
-import type { Context } from '../lib/automations';
-import { describeAutomation } from '../lib/automations';
+import { type Context, describeAutomation, onlyCounts } from '../lib/automations';
 import { formatRelativeInline, todayKey } from '../lib/dates';
 import { type Effects, withEffects } from '../lib/effects';
 import { newId } from '../lib/ids';
 import { newDay } from '../lib/morning';
-import { recordOf, splitPersonal } from '../lib/wire';
+import { combine, recordOf, sameValue, toStore } from '../lib/wire';
 import { atom, dbAtom, sessionAtom, syncAtom } from '../state';
 import { lastRefresh, save } from '../sync/sync';
 import type { Changes, DB, RawRecord, WireCollection, WireRecord } from '../types';
@@ -54,7 +53,7 @@ export function commit(changes: Changes, label: string, merge?: string): Step | 
   const before = dbAtom.get();
   if (!before) return null;
   const effects = withEffects(before, changes, context());
-  const complete = splitPersonal(before, effects.changes);
+  const complete = toStore(before, effects.changes);
   if (!complete.put.length && !complete.del.length) return null;
   const step: Step = { label, undo: inverse(before, complete), redo: { put: complete.put, del: complete.del }, merge, at: Date.now() };
   const remembered = remember(step);
@@ -67,7 +66,7 @@ function remember(step: Step): Step {
   const last = past.at(-1);
   future.length = 0;
   if (last && step.merge && last.merge === step.merge && step.at - last.at < MERGE_MS) {
-    Object.assign(last, { redo: step.redo, at: step.at });
+    Object.assign(last, { undo: combine([step.undo, last.undo]), redo: combine([last.redo, step.redo]), at: step.at });
     showHistory();
     return last;
   }
@@ -86,40 +85,37 @@ function mention({ ran, next }: Effects, step: Step) {
 
 // ---------- undo
 
-const keysOf = (changes: Changes) => new Map([...changes.del.map((x) => [`${x.c}/${x.id}`, x] as const), ...changes.put.map((p) => [`${p.c}/${p.d.id}`, { c: p.c, id: p.d.id }] as const)]);
-
-/** The changes that put everything a change touches back to how it is in `before`. */
+/** The changes that take back a change, going by how things are `before` it. */
 export function inverse(before: DB, changes: Changes): Changes {
   const out: Changes = { put: [], del: [] };
-  for (const { c, id } of keysOf(changes).values()) {
+  const restore = (c: WireCollection, id: string, fields?: string[]) => {
     const record = recordOf(before, c, id);
-    if (record) out.put.push({ c, d: record });
-    else out.del.push({ c, id });
-  }
+    if (!record) out.del.push({ c, id });
+    else if (!fields) out.put.push({ c, d: record });
+    else out.put.push({ c, d: Object.fromEntries(['id', ...fields].map((key) => [key, record[key]])) as RawRecord, patch: true });
+  };
+  for (const { c, id } of changes.del) if (recordOf(before, c, id)) restore(c, id);
+  for (const { c, d, patch } of changes.put) restore(c, d.id, patch && Object.keys(d).filter((key) => key !== 'id'));
   return out;
 }
 
-/** The same revision of a record. The database may order an object's keys differently. */
-function same(a: RawRecord | undefined, b: RawRecord | undefined): boolean {
-  if (!a || !b) return a === b;
-  if (a.updatedAt && b.updatedAt) return a.updatedAt === b.updatedAt;
-  return stable(a) === stable(b);
-}
-
-const stable = (value: unknown): string =>
-  JSON.stringify(value, (_, v: unknown) =>
-    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v,
-  );
-
-/** The part of `to` whose records are still as `from` left them. The rest was changed since, so it stays. */
+/**
+ * The part of `to` whose records are still as `from` left them. The rest was changed since, so it
+ * stays. Only what `from` changed counts: someone else may have edited other fields meanwhile.
+ */
 export function stillApplies(current: DB, from: Changes, to: Changes): { changes: Changes; skipped: number } {
   const left = new Map(from.put.map((p) => [`${p.c}/${p.d.id}`, p.d as RawRecord]));
-  const untouched = ({ c, id }: { c: WireCollection; id: string }) => same(recordOf(current, c, id), left.get(`${c}/${id}`));
-  const changes: Changes = {
-    put: to.put.filter((p) => untouched({ c: p.c, id: p.d.id })),
-    del: to.del.filter(untouched),
+  const untouched = (c: WireCollection, id: string) => {
+    const record = recordOf(current, c, id);
+    const was = left.get(`${c}/${id}`);
+    if (!was || !record) return !was && !record;
+    return Object.keys(was).every((key) => key === 'updatedAt' || sameValue(record[key], was[key]));
   };
-  return { changes, skipped: to.put.length + to.del.length - changes.put.length - changes.del.length };
+  const put = to.put.filter((p) => untouched(p.c, p.d.id));
+  const del = to.del.filter((x) => untouched(x.c, x.id));
+  // That an automation ran again since isn't worth mentioning.
+  const stays = to.put.filter((p) => !put.includes(p) && !onlyCounts(p)).length;
+  return { changes: { put, del }, skipped: stays + to.del.length - del.length };
 }
 
 function apply(from: Changes, to: Changes, done: string) {
@@ -178,7 +174,7 @@ export function startDay() {
   if (!current || startedDay === today || syncAtom.get().state !== 'saved' || new Date(lastRefresh()).toDateString() !== new Date().toDateString()) return;
   startedDay = today;
   const changes = newDay(current, context());
-  if (changes) save(splitPersonal(current, changes));
+  if (changes) save(toStore(current, changes));
 }
 
 export function watchDays() {

@@ -103,10 +103,16 @@ function createFileStore(folder, { today = localDay } = {}) {
       return { version: current, collections: since === current ? null : snapshot() };
     },
 
+    /** Saves a batch; `refused` lists the records it couldn't change because they were deleted. */
     async apply({ put, del }) {
+      const refused = [];
       for (const { c, id } of del) cols[c].delete(id);
-      for (const { c, d } of put) cols[c].set(d.id, d);
-      return write();
+      for (const { c, d, patch } of put) {
+        const stored = cols[c].get(d.id);
+        if (patch && !stored && c !== 'meta') refused.push({ c, id: d.id });
+        else cols[c].set(d.id, patch ? { ...stored, ...d } : d);
+      }
+      return { ...write(), refused };
     },
 
     async replace(collections) {

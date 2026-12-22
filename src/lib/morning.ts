@@ -9,7 +9,7 @@ import { deliver } from './effects';
 import { newId, stableId } from './ids';
 import { isDone } from './logic';
 import { isMine, personOf } from './people';
-import { applyChanges, fromServer, recordOf, splitPersonal } from './wire';
+import { applyChanges, fromServer, recordOf, toStore } from './wire';
 
 /** Everything the day changes for one person, or null when there is nothing (left) to do. */
 export function newDay(db: DB, context: Context): Changes | null {
@@ -56,5 +56,5 @@ export function morningChanges(collections: RawCollections, { me, now }: { me: s
   if (!changes) return null;
   // Someone may have read today's reminder already, on another device.
   const put = changes.put.filter((p) => p.c !== 'inbox' || !recordOf(db, 'inbox', p.d.id));
-  return { notify: [], ...splitPersonal(db, { ...changes, put }) };
+  return toStore(db, { ...changes, put });
 }

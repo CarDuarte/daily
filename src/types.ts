@@ -51,6 +51,8 @@ export interface Project {
   favorite: boolean;
   /** Ids of the accounts that can see it, sorted; null means everyone. */
   members: string[] | null;
+  /** In a private project: the last day each automation for every project looked at it (see runOnDates). */
+  checks: Record<ID, string>;
   order: number;
   createdAt: string;
   updatedAt: string;
@@ -185,7 +187,9 @@ export interface Automation {
   when: Trigger;
   if: Condition[];
   then: Action[];
-  /** The last day a date-based automation looked at. */
+  /** The first day a date-based automation is for, so switching one on doesn't change a pile of tasks at once. */
+  since: string | null;
+  /** The last day a date-based automation looked at, except in private projects (see Project.checks). */
   checkedOn: string | null;
   runs: number;
   lastRunAt: string | null;
@@ -242,8 +246,16 @@ export type WireRecord = { id: string };
 export type RawRecord = { id: string } & Record<string, unknown>;
 export type RawCollections = Partial<Record<WireCollection, RawRecord[]>>;
 
+export interface Put {
+  c: WireCollection;
+  /** The whole record, or with `patch` its id and the fields to change. */
+  d: WireRecord;
+  /** Changes single fields of a record that exists. One that was deleted meanwhile stays deleted. */
+  patch?: true;
+}
+
 export interface Changes {
-  put: { c: WireCollection; d: WireRecord }[];
+  put: Put[];
   del: { c: WireCollection; id: string }[];
   /** Notifications for other people's accounts. */
   notify?: { to: string; d: Notice }[];
@@ -264,6 +276,8 @@ export type ServerState = { version: string } & (
 export interface SaveResult {
   base: string | null;
   version: string;
+  /** Records it couldn't change: they were deleted, or are no longer shared with you. */
+  refused?: { c: WireCollection; id: string }[];
 }
 
 export interface BackupInfo {

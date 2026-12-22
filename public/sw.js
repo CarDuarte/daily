@@ -41,7 +41,8 @@ async function openPage(event, url) {
   // What someone shares to Daily travels in the address, so that page never comes from the network.
   if (kept && url.search) return kept;
   const fresh = fetch(event.request).then((response) => {
-    if (response.ok) event.waitUntil(keepPage(response.clone()).catch(() => undefined));
+    // Other addresses are files someone opened by themselves, such as an icon.
+    if (response.ok && url.pathname === '/') event.waitUntil(keepPage(response.clone()).catch(() => undefined));
     return response;
   });
   if (!kept) return fresh;

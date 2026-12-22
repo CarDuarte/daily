@@ -1,43 +1,13 @@
 // Converts between the app's in-memory DB and the record lists the server stores.
 
-import type {
-  Automation,
-  Changes,
-  DB,
-  EntityCollection,
-  EntityMap,
-  Label,
-  RawCollections,
-  RawRecord,
-  Repeat,
-  SavedView,
-  Settings,
-  Task,
-  Timer,
-  WireCollection,
-  WireRecord,
-} from '../types';
-import {
-  activityDefaults,
-  automationDefaults,
-  defaultSettings,
-  groupDefaults,
-  noticeDefaults,
-  projectDefaults,
-  routineDefaults,
-  taskDefaults,
-} from './logic';
+import type { Changes, DB, EntityCollection, EntityMap, Put, RawCollections, RawRecord, Settings, Task, Timer, WireCollection, WireRecord } from '../types';
+import { type Labels, list, type Prefs, READERS, readLabels, readPrefs } from './read';
 
 const ENTITY_COLLECTIONS: EntityCollection[] = ['projects', 'groups', 'tasks', 'automations', 'activities', 'routines', 'inbox'];
 
 const isEntity = (c: WireCollection): c is EntityCollection => (ENTITY_COLLECTIONS as string[]).includes(c);
 
-const list = <T>(value: unknown): T[] => (Array.isArray(value) ? value : []);
-
 // ---------- settings: labels are shared, preferences are personal, so they are two records
-
-type Labels = Pick<Settings, 'statuses' | 'priorities' | 'people'>;
-type Prefs = Omit<Settings, keyof Labels>;
 
 export const labelsOf = ({ statuses, priorities, people }: Settings): Labels => ({ statuses, priorities, people });
 export const prefsOf = ({ views, favorites, collapsed, weekStartsOn, dailyGoalMinutes }: Settings): Prefs => ({
@@ -48,62 +18,10 @@ export const prefsOf = ({ views, favorites, collapsed, weekStartsOn, dailyGoalMi
   dailyGoalMinutes,
 });
 
-function normalizeLabels(value: unknown, fallback: Label[]): Label[] {
-  if (!Array.isArray(value) || !value.length) return fallback;
-  return value
-    .filter((l): l is Label => Boolean(l) && typeof l.id === 'string' && typeof l.name === 'string')
-    .map((l) => ({ ...l, color: typeof l.color === 'string' ? l.color : 'gray' }));
-}
-
-function readLabels(raw: Record<string, unknown>): Labels {
-  const defaults = defaultSettings();
-  const statuses = normalizeLabels(raw.statuses, defaults.statuses).map(
-    (s): Label => ({ ...s, kind: s.kind === 'active' || s.kind === 'done' ? s.kind : 'todo' }),
-  );
-  return {
-    statuses: statuses.length ? statuses : defaults.statuses,
-    priorities: Array.isArray(raw.priorities) ? normalizeLabels(raw.priorities, []) : defaults.priorities,
-    people: Array.isArray(raw.people) ? normalizeLabels(raw.people, []) : [],
-  };
-}
-
-function readPrefs(raw: Record<string, unknown>): Prefs {
-  return {
-    views: list<Partial<SavedView>>(raw.views)
-      .filter((v): v is SavedView => Boolean(v) && typeof v.id === 'string' && typeof v.name === 'string' && typeof v.query === 'string')
-      .map(({ id, name, query }) => ({ id, name, query })),
-    favorites: list(raw.favorites),
-    collapsed: list(raw.collapsed),
-    weekStartsOn: raw.weekStartsOn === 0 ? 0 : 1,
-    dailyGoalMinutes:
-      typeof raw.dailyGoalMinutes === 'number' && raw.dailyGoalMinutes >= 0 ? raw.dailyGoalMinutes : defaultSettings().dailyGoalMinutes,
-  };
-}
-
 /** `raw` is one record with both parts, as they were stored before there were accounts. */
 export const normalizeSettings = (raw: Record<string, unknown>): Settings => ({ ...readLabels(raw), ...readPrefs(raw) });
 
 // ---------- records
-
-const REPEAT_UNITS: Repeat['unit'][] = ['day', 'week', 'month', 'year'];
-
-function readRepeat(value: unknown): Repeat | null {
-  const repeat = value as Partial<Repeat> | null | undefined;
-  if (!repeat || !REPEAT_UNITS.includes(repeat.unit!) || !Number.isInteger(repeat.every) || repeat.every! < 1) return null;
-  return repeat as Repeat;
-}
-
-/** Fills in what a stored record lacks, for example because it is older than a field. */
-const READERS: { [C in EntityCollection]: (r: RawRecord, settings: Settings) => EntityMap[C] } = {
-  projects: (r) => ({ ...projectDefaults(), ...r, members: Array.isArray(r.members) ? r.members : null }) as EntityMap['projects'],
-  groups: (r) => ({ ...groupDefaults(), ...r }) as EntityMap['groups'],
-  tasks: (r, settings) =>
-    ({ ...taskDefaults(settings), ...r, tags: list(r.tags), subtasks: list(r.subtasks), repeat: readRepeat(r.repeat) }) as Task,
-  automations: (r) => ({ ...automationDefaults(), ...r, if: list(r.if), then: list(r.then) }) as Automation,
-  activities: (r) => ({ ...activityDefaults(), ...r }) as EntityMap['activities'],
-  routines: (r) => ({ ...routineDefaults(), ...r }) as EntityMap['routines'],
-  inbox: (r) => ({ ...noticeDefaults(), ...r }) as EntityMap['inbox'],
-};
 
 const readAll = <C extends EntityCollection>(c: C, cols: RawCollections, settings: Settings) =>
   (cols[c] ?? []).map((r) => READERS[c](r, settings) as EntityMap[C]);
@@ -138,11 +56,14 @@ export function fromServer(cols: RawCollections): DB | null {
   const meta = new Map((cols.meta ?? []).map((r) => [r.id, r]));
   const stored = meta.get('settings');
   if (!stored) return null;
-  const settings: Settings = { ...readLabels(stored), ...readPrefs(meta.get('prefs') ?? stored) };
-  if (!meta.has('prefs')) {
-    settings.favorites = (cols.projects ?? []).filter((p) => p.favorite).map((p) => p.id);
-    settings.collapsed = (cols.groups ?? []).filter((g) => g.collapsed).map((g) => g.id);
-  }
+  // Before there were accounts, preferences were part of the settings and the projects. They still
+  // count for those you haven't changed since.
+  const earlier = {
+    ...stored,
+    favorites: (cols.projects ?? []).filter((p) => p.favorite).map((p) => p.id),
+    collapsed: (cols.groups ?? []).filter((g) => g.collapsed).map((g) => g.id),
+  };
+  const settings: Settings = { ...readLabels(stored), ...readPrefs({ ...earlier, ...meta.get('prefs') }) };
   const plans = Object.fromEntries((cols.plans ?? []).map((r) => [r.id, typeof r.date === 'string' ? r.date : null]));
   return withPrefs({
     settings,
@@ -199,39 +120,101 @@ export function everything(db: DB): Changes {
   return { put, del: [] };
 }
 
-/** Stores the personal fields of changed records apart, and leaves out records nothing else changed on. */
-export function splitPersonal(db: DB, changes: Changes): Changes {
-  const put: Changes['put'] = [];
+// ---------- changes
+
+/** The same content; the database may order an object's keys differently. */
+export const sameValue = (a: unknown, b: unknown): boolean => a === b || (typeof a === 'object' && typeof b === 'object' && stable(a) === stable(b));
+
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v,
+  );
+
+/** The fields of `after` that differ, apart from when it was changed. */
+export const changedFields = (before: object, after: object): string[] =>
+  Object.keys(after).filter((key) => key !== 'updatedAt' && !sameValue(after[key as never], before[key as never]));
+
+/** What someone changed in a form: the fields that differ from when it was opened. */
+export const onlyChanged = <T extends object>(opened: object, now: T): Partial<T> =>
+  Object.fromEntries(changedFields(opened, now).map((key) => [key, now[key as keyof T]])) as Partial<T>;
+
+/** These have one value each, so they are always stored whole. */
+const WHOLE: WireCollection[] = ['routineChecks', 'dayNotes', 'plans'];
+
+function difference(c: WireCollection, before: RawRecord | undefined, after: RawRecord): Put | null {
+  if (!before) return { c, d: after };
+  const changed = changedFields(before, after);
+  if (!changed.length) return null;
+  if (WHOLE.includes(c)) return { c, d: after };
+  if ('updatedAt' in after) changed.push('updatedAt');
+  return { c, d: Object.fromEntries(['id', ...changed].map((key) => [key, after[key]])) as RawRecord, patch: true };
+}
+
+/**
+ * What to store for a change. Personal fields go to your own space. Of a record that exists only
+ * the fields that differ are sent, so people who change different things about the same task
+ * don't undo each other's work, and a task someone deleted doesn't come back.
+ */
+export function toStore(db: DB, changes: Changes): Changes {
+  const put: Put[] = [];
+  const add = (c: WireCollection, before: RawRecord | undefined, after: RawRecord) => {
+    const change = difference(c, before, after);
+    if (change) put.push(change);
+  };
+  const byId = new Map<WireCollection, Map<string, WireRecord>>();
+  const find = (c: WireCollection, id: string): RawRecord | undefined => {
+    if (!isEntity(c)) return recordOf(db, c, id);
+    if (!byId.has(c)) byId.set(c, new Map((db[c] as WireRecord[]).map((r) => [r.id, r])));
+    return byId.get(c)!.get(id) as RawRecord | undefined;
+  };
   const prefs = prefsOf(db.settings);
   const toggle = (ids: string[], id: string, on: boolean) => (on ? [...ids.filter((x) => x !== id), id] : ids.filter((x) => x !== id));
-  let prefsChanged = false;
+
   for (const { c, d } of changes.put) {
+    const before = find(c, d.id);
     const field = PERSONAL[c];
-    if (!field || !(field in d)) {
-      put.push({ c, d });
-      continue;
+    if (field && field in d) {
+      const value = (d as RawRecord)[field] ?? null;
+      if (c === 'tasks') {
+        if ((before?.[field] ?? null) !== value) put.push({ c: 'plans', d: { id: d.id, date: value } as WireRecord });
+      } else if (Boolean(before?.[field]) !== Boolean(value)) {
+        const key = c === 'projects' ? 'favorites' : 'collapsed';
+        prefs[key] = toggle(prefs[key], d.id, Boolean(value));
+      }
     }
-    const value = (d as RawRecord)[field];
-    const before = (db[c as EntityCollection] as WireRecord[]).find((r) => r.id === d.id) as RawRecord | undefined;
-    if (c === 'tasks') {
-      if ((before?.[field] ?? null) !== (value ?? null)) put.push({ c: 'plans', d: { id: d.id, date: value ?? null } as WireRecord });
-    } else if (Boolean(before?.[field]) !== Boolean(value)) {
-      const key = c === 'projects' ? 'favorites' : 'collapsed';
-      prefs[key] = toggle(prefs[key], d.id, Boolean(value));
-      prefsChanged = true;
-    }
-    const shared = withoutPersonal(c, d);
-    const same = before && Object.keys(shared).every((key) => key === 'updatedAt' || shared[key] === before[key]);
-    if (!same) put.push({ c, d: shared });
+    add(c, before, withoutPersonal(c, d));
   }
-  if (prefsChanged && !put.some((p) => p.c === 'meta' && p.d.id === 'prefs')) put.push({ c: 'meta', d: { id: 'prefs', ...prefs } });
-  return { ...changes, put };
+  add('meta', recordOf(db, 'meta', 'prefs'), { id: 'prefs', ...prefs });
+  // Two changes of one record, for example by hand and by an automation, become one.
+  return { ...changes, ...combine([{ put, del: changes.del }]) };
+}
+
+/** Joins changes made one after the other into one with the same result. */
+export function combine(list: Changes[]): Changes {
+  const latest = new Map<string, { put: Put } | { del: Changes['del'][number] }>();
+  for (const changes of list) {
+    // Within one change deletions come first, the same as on the server.
+    for (const del of changes.del) latest.set(`${del.c}/${del.id}`, { del });
+    for (const put of changes.put) {
+      const key = `${put.c}/${put.d.id}`;
+      const earlier = latest.get(key);
+      if (!put.patch || !earlier) latest.set(key, { put });
+      else if ('put' in earlier) latest.set(key, { put: { ...earlier.put, d: { ...earlier.put.d, ...put.d } } });
+    }
+  }
+  const joined: Changes = { put: [], del: [] };
+  for (const change of latest.values()) {
+    if ('put' in change) joined.put.push(change.put);
+    else joined.del.push(change.del);
+  }
+  const notify = list.flatMap((changes) => changes.notify ?? []);
+  return notify.length ? { ...joined, notify } : joined;
 }
 
 /** Applies a batch to the in-memory DB exactly as the server will store it. */
 export function applyChanges(db: DB, changes: Changes): DB {
   const next: DB = { ...db };
-  const puts = new Map<EntityCollection, Map<string, RawRecord>>();
+  const puts = new Map<EntityCollection, Map<string, Put>>();
   const dels = new Map<EntityCollection, Set<string>>();
   const planned = new Set<string>();
 
@@ -248,14 +231,15 @@ export function applyChanges(db: DB, changes: Changes): DB {
     }
   }
 
-  for (const { c, d } of changes.put) {
+  for (const change of changes.put) {
+    const { c, d } = change;
     const rec = d as RawRecord;
     if (isEntity(c)) {
       if (!puts.has(c)) puts.set(c, new Map());
-      puts.get(c)!.set(d.id, rec);
+      puts.get(c)!.set(d.id, change);
     } else if (c === 'meta') {
-      if (d.id === 'settings') next.settings = { ...next.settings, ...readLabels(rec) };
-      else if (d.id === 'prefs') next.settings = { ...next.settings, ...readPrefs(rec) };
+      if (d.id === 'settings') next.settings = { ...next.settings, ...readLabels({ ...labelsOf(next.settings), ...rec }) };
+      else if (d.id === 'prefs') next.settings = { ...next.settings, ...readPrefs({ ...prefsOf(next.settings), ...rec }) };
       else if (d.id === 'timer') next.timer = (rec.timer as Timer | null) ?? null;
     } else if (c === 'routineChecks') {
       next.routineChecks = { ...next.routineChecks, [d.id]: list<string>(rec.routineIds) };
@@ -271,19 +255,19 @@ export function applyChanges(db: DB, changes: Changes): DB {
     const removed = dels.get(c);
     const upserts = puts.get(c);
     if (!removed && !upserts) continue;
-    const read = (rec: RawRecord): WireRecord => {
-      const record = READERS[c](rec, next.settings);
+    const read = ({ d, patch }: Put, before?: WireRecord): WireRecord => {
+      const record = READERS[c]((patch ? { ...before, ...d } : d) as RawRecord, next.settings);
       return c === 'tasks' ? withPlan(record as Task, next.plans) : record;
     };
     const seen = new Set<string>();
     const updated: WireRecord[] = [];
     for (const item of next[c] as WireRecord[]) {
-      const replacement = upserts?.get(item.id);
-      if (!replacement && removed?.has(item.id)) continue;
+      const change = upserts?.get(item.id);
+      if (removed?.has(item.id) && (!change || change.patch)) continue;
       seen.add(item.id);
-      updated.push(replacement ? read(replacement) : item);
+      updated.push(change ? read(change, item) : item);
     }
-    for (const [id, rec] of upserts ?? []) if (!seen.has(id)) updated.push(read(rec));
+    for (const [id, change] of upserts ?? []) if (!seen.has(id) && !change.patch) updated.push(read(change));
     (next as unknown as Record<EntityCollection, WireRecord[]>)[c] = updated;
   }
 

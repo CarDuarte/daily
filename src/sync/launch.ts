@@ -1,6 +1,7 @@
 // How the app is opened: as an installed app, from a notification, or by sharing something to it.
 
 import { markRead, openQuickAdd, openTask } from '../actions';
+import { clip } from '../lib/logic';
 import { navigate } from '../router';
 import { dbAtom } from '../state';
 import { renewPush } from './push';
@@ -46,6 +47,6 @@ export function handleLaunch() {
   const shared = ['title', 'text', 'url'].map((name) => params.get(name)?.trim()).filter(Boolean) as string[];
   if (!shared.length && !params.has('text')) return;
   const [title = '', ...rest] = [...new Set(shared)];
-  const name = title.split('\n')[0].slice(0, 200);
+  const name = clip(title.split('\n')[0], 200);
   openQuickAdd({ title: name, notes: [title === name ? '' : title, ...rest].filter(Boolean).join('\n') });
 }

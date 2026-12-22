@@ -17,6 +17,7 @@ import {
 import { categoricalAt } from '../lib/colors';
 import { formatMinutes, isDateKey, parseDuration, todayKey, WEEKDAY_LETTERS, WEEKDAY_NAMES } from '../lib/dates';
 import { byOrder, isDone, PROJECT_STATUSES } from '../lib/logic';
+import { onlyChanged } from '../lib/wire';
 import { navigate } from '../router';
 import { activityDialogAtom, confirmAtom, projectDialogAtom, sessionAtom, toastsAtom, useAtom, useDb } from '../state';
 import type { Activity, ProjectStatus } from '../types';
@@ -37,6 +38,7 @@ export function ProjectDialogHost() {
 function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClose: () => void }) {
   const db = useDb();
   const existing = projectId ? db.projects.find((p) => p.id === projectId) ?? null : null;
+  const [opened] = useState(existing);
   const [name, setName] = useState(existing?.name ?? '');
   const [icon, setIcon] = useState(existing?.icon ?? '📁');
   const [color, setColor] = useState(existing?.color ?? categoricalAt(db.projects.length));
@@ -49,6 +51,10 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
   const [template, setTemplate] = useState<ProjectTemplate>('simple');
   const [members, setMembers] = useState(existing?.members ?? null);
   const accounts = useAtom(sessionAtom)?.accounts;
+
+  useEffect(() => {
+    if (projectId && !existing) onClose();
+  }, [projectId, existing, onClose]);
 
   const datesOk = !startDate || !dueDate || startDate <= dueDate;
   const valid = name.trim() !== '' && datesOk;
@@ -68,8 +74,9 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
       members,
     };
     onClose();
-    if (existing) {
-      updateProject(existing.id, data);
+    if (opened) {
+      // Someone else may have edited the project while this was open, or made it private.
+      updateProject(opened.id, onlyChanged(opened, data));
     } else {
       const project = createProject(data, template);
       navigate({ page: 'project', id: project.id });
@@ -242,6 +249,7 @@ function ActivityDialog({
 }) {
   const db = useDb();
   const existing = activityId ? db.activities.find((a) => a.id === activityId) ?? null : null;
+  const [opened] = useState(existing);
   const init: Partial<Activity> = existing ?? defaults;
   const [title, setTitle] = useState(init.title ?? '');
   const [date, setDate] = useState(init.date ?? todayKey());
@@ -274,7 +282,7 @@ function ActivityDialog({
       taskId: taskId || null,
       notes: notes.trim(),
     };
-    if (existing) updateActivity(existing.id, data);
+    if (opened) updateActivity(opened.id, onlyChanged(opened, data));
     else createActivity(data);
     onClose();
   };

@@ -4,7 +4,7 @@ import { formatTimestamp, todayKey } from '../lib/dates';
 import { fromServer, toCollections } from '../lib/wire';
 import { accountsAtom, openTaskAtom, toastsAtom } from '../state';
 import { api } from '../sync/api';
-import { replacedOnServer, sync } from '../sync/sync';
+import { replacedOnServer, sync, waitingCount } from '../sync/sync';
 import type { BackupInfo, DB, RawCollections } from '../types';
 import { confirmDialog, errorMessage, toast } from './feedback';
 import { likelyPerson } from './settings';
@@ -81,6 +81,7 @@ export async function restoreBackup(backup: BackupInfo): Promise<boolean> {
 async function replaceWith(request: () => Promise<unknown>, done: string): Promise<boolean> {
   try {
     await sync(); // Edits still on their way belong to the old data.
+    if (waitingCount()) throw new Error('Some of your changes haven’t reached the server yet. Try again once they are saved.');
     await request();
     openTaskAtom.set(null);
     toastsAtom.set([]); // Their "Undo" was about the old data.

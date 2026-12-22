@@ -68,7 +68,7 @@ pull requests from this repository get a preview.
 4. **Two secrets:** in the project's Settings > Environment Variables, add for Production (and
    Preview, if you use previews):
    - `SETUP_CODE`: any text of at least 12 characters. You type it once, to create the first
-     account, so that nobody else can do that before you.
+     account, so that nobody else can do that before you. A code works only once.
    - `CRON_SECRET`: a random text that lets Vercel's daily job in. Generate one with
      `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`.
 5. **GitHub secrets:** in the repository's Settings > Secrets and variables > Actions, add:
@@ -86,11 +86,16 @@ pull requests from this repository get a preview.
 
 - **Inviting** someone gives you a link to send them. They choose their own password with it; it
   works once and for 7 days. If someone forgets their password, make them a new link the same way.
+- **Forgot the password of the first account?** Nobody can send that one a link. Set a new
+  `SETUP_CODE` in Vercel, deploy again, and choose "use a setup code" where you sign in.
 - **Everyone works on the same projects.** To keep one to yourself or to certain people, edit it and
   choose "Only me and people I choose". The server enforces this, not just the screen.
 - **Personal** to each account: the time log and timer, routines, daily notes, the day's plan,
   starred projects, saved views and notifications.
 - **Admins** can also invite and remove people, import data and restore backups.
+- **Working at the same time** is fine: two people can change different things about the same task.
+  When both change the same field, the last one counts. What someone deleted stays deleted, and
+  whoever was still editing it is told.
 
 ### What runs in the background
 
@@ -124,6 +129,13 @@ Settings > Backups lists copies from the start of each day something changed (14
 before every import or restore, and any you make yourself. Online, a backup holds what the person
 who made it can see. Export saves everything you can see as a file.
 
+If you ever take the whole database back to an earlier moment in Neon, run this there afterwards, so
+browsers load everything again instead of only what is new:
+
+```sql
+update daily_spaces set epoch = epoch + 1000 where space = 'team';
+```
+
 ## How it is built
 
 ```
@@ -145,7 +157,7 @@ vercel.json         Vercel build settings, /api routing, the daily job and secur
 
 A change is shown at once, put in an outbox in the browser, and delivered in the background. The
 server gives every change a version number, so a browser can ask for only what is newer than what
-it has.
+it has. A change to something that exists carries only the fields that differ.
 
 | Command             | What it does                                                           |
 | ------------------- | ---------------------------------------------------------------------- |

@@ -2,7 +2,7 @@
 
 import { isDateBased } from '../lib/automations';
 import { CATEGORICAL } from '../lib/colors';
-import { todayKey } from '../lib/dates';
+import { addDays, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
 import { automationDefaults, defaultStatusId, nextOrder } from '../lib/logic';
 import { labelsOf, prefsOf } from '../lib/wire';
@@ -118,7 +118,7 @@ export function saveAutomation(data: Partial<Automation> & Pick<Automation, 'whe
   const stamp = now();
   const existing = d.automations.find((a) => a.id === data.id);
   // Date-based rules begin with the next day: switching one on shouldn't change a pile of tasks at once.
-  const starts = data.enabled !== false && !existing?.enabled && isDateBased(data);
+  const starts = (data.enabled ?? existing?.enabled ?? true) && isDateBased(data) && !(existing?.enabled && isDateBased(existing));
   const automation: Automation = {
     ...automationDefaults(),
     order: nextOrder(d.automations),
@@ -126,6 +126,7 @@ export function saveAutomation(data: Partial<Automation> & Pick<Automation, 'whe
     ...existing,
     ...data,
     id: existing?.id ?? newId(),
+    since: starts ? addDays(todayKey(), 1) : existing?.since ?? null,
     checkedOn: starts ? todayKey() : existing?.checkedOn ?? null,
     updatedAt: stamp,
   };

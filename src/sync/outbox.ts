@@ -2,6 +2,7 @@
 // you make them, so closing the tab or losing the connection doesn't lose them. All tabs share
 // the same outbox and whichever is open delivers it (see sync.ts, which lets one at a time in).
 
+import { combine } from '../lib/wire';
 import type { Changes } from '../types';
 
 export interface Entry {
@@ -80,21 +81,7 @@ export function remove(entries: Entry[]) {
 
 export const clear = () => remove(list());
 
-/** Combines entries into one; for each record the latest change is what counts. */
-export function merge(entries: Entry[]): Changes {
-  const latest = new Map<string, { put: Changes['put'][number] } | { del: Changes['del'][number] }>();
-  for (const { changes } of entries) {
-    // Within one entry deletions come first, the same as on the server.
-    for (const del of changes.del) latest.set(`${del.c}/${del.id}`, { del });
-    for (const put of changes.put) latest.set(`${put.c}/${put.d.id}`, { put });
-  }
-  const merged: Changes = { put: [], del: [], notify: entries.flatMap((e) => e.changes.notify ?? []) };
-  for (const change of latest.values()) {
-    if ('put' in change) merged.put.push(change.put);
-    else merged.del.push(change.del);
-  }
-  return merged;
-}
+export const merge = (entries: Entry[]): Changes => combine(entries.map((entry) => entry.changes));
 
 /** Shrinks a long outbox after a failed delivery, when many entries hold versions of the same task. */
 export function compact(entries: Entry[]) {

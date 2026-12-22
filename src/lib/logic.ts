@@ -51,6 +51,7 @@ export function projectDefaults(): Omit<Project, 'id' | 'createdAt' | 'updatedAt
     manualProgress: 0,
     favorite: false,
     members: null,
+    checks: {},
     order: 0,
   };
 }
@@ -94,6 +95,7 @@ export function automationDefaults(): Omit<Automation, 'id' | 'createdAt' | 'upd
     when: { on: 'status', value: null },
     if: [],
     then: [],
+    since: null,
     checkedOn: null,
     runs: 0,
     lastRunAt: null,
@@ -114,6 +116,9 @@ export const PROJECT_STATUSES: { id: ProjectStatus; name: string; color: string 
 
 export const projectStatusLabel = (status: ProjectStatus) =>
   PROJECT_STATUSES.find((s) => s.id === status) ?? PROJECT_STATUSES[0];
+
+/** Shortens a text without cutting an emoji in half, which the database couldn't store. */
+export const clip = (text: string, max: number) => [...text].slice(0, max).join('');
 
 // ---------- statuses, priorities & people
 

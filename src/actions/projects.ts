@@ -69,7 +69,7 @@ export function createProject(data: Partial<Project>, template: ProjectTemplate 
 
 export function updateProject(id: string, patch: Partial<Project>) {
   const project = db().projects.find((p) => p.id === id);
-  if (project) commit({ put: [put('projects', { ...project, ...patch, updatedAt: now() })], del: [] }, 'edit project');
+  if (project && Object.keys(patch).length) commit({ put: [put('projects', { ...project, ...patch, updatedAt: now() })], del: [] }, 'edit project');
 }
 
 export function deleteProject(id: string): Step | null {

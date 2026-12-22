@@ -282,9 +282,12 @@ export function InlineText({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const finished = useRef(false);
+  /** The text when you began: leaving the field without typing must not undo what someone else changed meanwhile. */
+  const before = useRef(value);
 
   const start = () => {
     finished.current = false;
+    before.current = value;
     setDraft(value);
     setEditing(true);
   };
@@ -293,7 +296,7 @@ export function InlineText({
     finished.current = true;
     setEditing(false);
     const next = draft.trim();
-    if (save && next !== value.trim() && (allowEmpty || next)) onSave(next);
+    if (save && next !== before.current.trim() && (allowEmpty || next)) onSave(next);
   };
 
   if (!editing) {
@@ -362,8 +365,9 @@ export function AutoSaveText({
   const saveRef = useLatest(onSave);
   const ref = useRef<HTMLTextAreaElement>(null);
 
+  // An edit from elsewhere shows up here too, unless you are in the middle of typing.
   useEffect(() => {
-    if (!focused.current) setDraft(value);
+    if (pending.current === null) setDraft((current) => (focused.current && current.trim() === value.trim() ? current : value));
   }, [value]);
 
   // Grows with the text, so long notes can be read without scrolling inside a small box.

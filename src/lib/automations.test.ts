@@ -145,6 +145,29 @@ describe('automations on a date', () => {
     expect(taskAfter(db).tags).toEqual(['forgotten']);
   });
 
+  it('begin the day after they were switched on', () => {
+    const db = setup([{ ...due(0), since: '2026-11-04' }], [{ dueDate: TODAY }]);
+    expect(taskAfter(db).priorityId).toBeNull();
+    const tomorrow = setup([{ ...due(0), since: '2026-11-04' }], [{ dueDate: '2026-11-04' }]);
+    expect(taskAfter(tomorrow, { today: '2026-11-04' }).priorityId).toBe('critical');
+  });
+
+  it('reach private projects too, although whoever runs them first may not see those', () => {
+    const all = setup([due(0)], [{ dueDate: TODAY }, { id: 'secret', projectId: 'q', groupId: 'h', dueDate: TODAY }]);
+    all.projects = all.projects.map((p) => (p.id === 'q' ? { ...p, members: ['ben'] } : p));
+    // Ana's Daily gets there first. It doesn't have project Q.
+    const anas = { ...all, projects: all.projects.filter((p) => p.id !== 'q'), tasks: all.tasks.filter((t) => t.id !== 'secret') };
+    const first = runOnDates(anas, context())!;
+    expect(first.changes.put.map((p) => p.c)).toEqual(['tasks', 'automations']);
+    const after = applyChanges(all, first.changes);
+    const second = runOnDates(after, context({ me: 'ben' }))!;
+    expect(second.changes.put.map((p) => p.d.id)).toEqual(['secret', 'rule0', 'q']);
+    const done = applyChanges(after, second.changes);
+    expect(done.tasks.map((t) => t.priorityId)).toEqual(['critical', 'critical']);
+    expect(runOnDates(done, context({ me: 'ben' }))).toBeNull();
+    expect(done.automations[0].runs).toBe(2);
+  });
+
   it('create scheduled tasks, one each even when two devices do it', () => {
     const create = { do: 'create' as const, title: 'Check backups {date}', groupId: null, ownerId: null, priorityId: null, dueInDays: 0 };
     const db = setup([{ projectId: 'p', when: { on: 'schedule', every: 'week', day: 1 }, then: [create], checkedOn: '2026-10-25' }], []);
@@ -198,7 +221,9 @@ describe('a new day', () => {
     const stored = JSON.parse(JSON.stringify(toCollections(db)));
     const changes = morningChanges(stored, { me: 'ana', now: new Date(2026, 10, 3, 6) })!;
     expect(changes.put.map((p) => p.c).sort()).toEqual(['automations', 'inbox', 'inbox']);
-    expect(changes.notify).toEqual([]);
+    // Only what changed, so nothing that people edit at the same moment is overwritten.
+    expect(changes.put.find((p) => p.c === 'automations')).toMatchObject({ patch: true, d: { id: 'rule0', checkedOn: TODAY, runs: 1 } });
+    expect(changes.notify ?? []).toEqual([]);
   });
 });
 

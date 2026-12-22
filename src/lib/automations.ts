@@ -2,10 +2,10 @@
 // an automation's work is saved together with the change that caused it, and undone with it too.
 // The app runs these; the server's daily job uses the date-based ones (see morning.ts).
 
-import type { Action, Automation, Changes, Condition, DB, Notice, Task, Trigger } from '../types';
+import type { Action, Automation, Changes, Condition, DB, Notice, Project, Put, Task, Trigger } from '../types';
 import { addDays, diffDays, formatDate, fromKey, isoToKey, WEEKDAY_NAMES } from './dates';
 import { stableId } from './ids';
-import { applyTaskRules, byOrder, isDone, nextOrder, ownerOf, priorityOf, statusOf, taskDefaults } from './logic';
+import { applyTaskRules, byOrder, clip, isDone, nextOrder, ownerOf, priorityOf, statusOf, taskDefaults } from './logic';
 
 export interface Context {
   /** The account whose change this is, and what to call them in notifications. */
@@ -38,6 +38,11 @@ export interface Outcome {
 
 const MAX_STEPS = 5000;
 const MAX_CATCH_UP_DAYS = 14;
+
+const COUNTERS = ['id', 'updatedAt', 'runs', 'lastRunAt', 'checkedOn'];
+
+/** A change that only says an automation ran, not one to the automation itself. */
+export const onlyCounts = ({ c, d, patch }: Put) => patch === true && c === 'automations' && Object.keys(d).every((key) => COUNTERS.includes(key));
 
 export const isDateBased = (rule: Pick<Automation, 'when'>) => ['due', 'idle', 'schedule'].includes(rule.when.on);
 
@@ -208,24 +213,28 @@ function fillIn(text: string, task: Task | null, { db, context: { today } }: Dra
     due,
     date: formatDate(day ?? today),
   };
-  return text.replace(/\{(task|project|status|owner|due|date)\}/g, (_, name: string) => values[name]).trim().slice(0, 500);
+  return clip(text.replace(/\{(task|project|status|owner|due|date)\}/g, (_, name: string) => values[name]).trim(), 500);
 }
 
 // ---------- running them
 
-function finish(draft: Draft, base: Changes, ran: Map<string, number>, checkedOn?: Map<string, string>): Outcome {
-  const { now } = draft.context;
+function finish(draft: Draft, base: Changes, ran: Map<string, number>, looked: Look[] = []): Outcome {
+  const { now, today } = draft.context;
   const put = base.put.map((p) => (p.c === 'tasks' && draft.touched.has(p.d.id) ? { c: p.c, d: draft.tasks.get(p.d.id)! } : p));
   const listed = new Set(base.put.filter((p) => p.c === 'tasks').map((p) => p.d.id));
   for (const id of draft.touched) if (!listed.has(id)) put.push({ c: 'tasks', d: draft.tasks.get(id)! });
   const rules: Automation[] = [];
+  const checked = new Set(looked.filter((l) => !l.project).map((l) => l.rule.id));
   for (const rule of draft.db.automations) {
     const times = ran.get(rule.id) ?? 0;
-    const checked = checkedOn?.get(rule.id);
-    if (!times && !checked) continue;
-    const updated = { ...rule, checkedOn: checked ?? rule.checkedOn, runs: rule.runs + times, lastRunAt: times ? now : rule.lastRunAt };
+    if (!times && !checked.has(rule.id)) continue;
+    const updated = { ...rule, checkedOn: checked.has(rule.id) ? today : rule.checkedOn, runs: rule.runs + times, lastRunAt: times ? now : rule.lastRunAt };
     put.push({ c: 'automations', d: updated });
     if (times) rules.push(updated);
+  }
+  for (const project of new Set(looked.flatMap((l) => l.project ?? []))) {
+    const days = Object.fromEntries(looked.filter((l) => l.project === project).map((l) => [l.rule.id, today]));
+    put.push({ c: 'projects', d: { ...project, checks: { ...project.checks, ...days } } as Project });
   }
   return { changes: { ...base, put }, ran: rules, messages: draft.messages };
 }
@@ -269,21 +278,44 @@ export function occursOn(when: Extract<Trigger, { on: 'schedule' }>, day: string
   return date.getDate() === Math.min(when.day, lastDay);
 }
 
+/** A date-based automation still has to look at a project, or with null at everything that isn't private. */
+interface Look {
+  rule: Automation;
+  project: Project | null;
+  /** The last day it did. */
+  last: string | null;
+}
+
+/**
+ * An automation for every project remembers one day for all the projects everyone can see. Whoever
+ * runs it doesn't see others' private projects though, so each of those remembers its own.
+ */
+function looksOf(rule: Automation, db: DB): Look[] {
+  const everywhere: Look = { rule, project: null, last: rule.checkedOn };
+  if (rule.projectId !== null || rule.when.on === 'schedule') return [everywhere];
+  return [everywhere, ...db.projects.filter((p) => p.members).map((project) => ({ rule, project, last: project.checks[rule.id] ?? null }))];
+}
+
 /** Runs the date-based automations for today and for days nobody opened the app; null when that's done. */
 export function runOnDates(db: DB, context: Context): Outcome | null {
   const { today } = context;
-  const rules = db.automations.filter((a) => a.enabled && isDateBased(a) && (a.checkedOn ?? '') < today).sort(byOrder);
-  if (!rules.length) return null;
+  const rules = db.automations.filter((a) => a.enabled && isDateBased(a)).sort(byOrder);
+  const looks = rules.flatMap((rule) => looksOf(rule, db)).filter((l) => (l.last ?? '') < today);
+  if (!looks.length) return null;
   const draft = new Draft(db, context);
+  const hidden = new Set(db.projects.filter((p) => p.members).map((p) => p.id));
   const ran = new Map<string, number>();
   const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
   const count = (rule: Automation) => ran.set(rule.id, (ran.get(rule.id) ?? 0) + 1);
 
-  for (const rule of rules) {
-    const missed = rule.checkedOn ? Math.min(MAX_CATCH_UP_DAYS, diffDays(today, rule.checkedOn)) : 1;
+  for (const { rule, project, last } of looks) {
+    const { when } = rule;
+    const covers = (projectId: string) =>
+      project ? project.id === projectId : rule.projectId === null ? !hidden.has(projectId) : rule.projectId === projectId;
+    const missed = last ? Math.min(MAX_CATCH_UP_DAYS, diffDays(today, last)) : 1;
     for (let back = missed - 1; back >= 0; back--) {
       const day = addDays(today, -back);
-      const { when } = rule;
+      if (rule.since && day < rule.since) continue;
       if (when.on === 'schedule') {
         if (!occursOn(when, day)) continue;
         carryOut(rule, null, draft, day);
@@ -292,8 +324,7 @@ export function runOnDates(db: DB, context: Context): Outcome | null {
       }
       if (when.on !== 'due' && when.on !== 'idle') continue;
       for (const task of [...draft.tasks.values()]) {
-        if (isDone(db.settings, task) || archived.has(task.projectId)) continue;
-        if (rule.projectId !== null && rule.projectId !== task.projectId) continue;
+        if (isDone(db.settings, task) || archived.has(task.projectId) || !covers(task.projectId)) continue;
         const start = when.on === 'due' ? task.dueDate : isoToKey(task.updatedAt);
         if (!start || addDays(start, when.days) !== day || !rule.if.every((c) => meets(c, task))) continue;
         carryOut(rule, task, draft, day);
@@ -301,7 +332,7 @@ export function runOnDates(db: DB, context: Context): Outcome | null {
       }
     }
   }
-  return finish(draft, { put: [], del: [] }, ran, new Map(rules.map((r) => [r.id, today])));
+  return finish(draft, { put: [], del: [] }, ran, looks);
 }
 
 // ---------- in words

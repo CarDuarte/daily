@@ -1,7 +1,7 @@
 // Postgres storage, used on Vercel. Records live in spaces: 'team' holds what everyone shares,
 // and each person has a space for what is only theirs. A project can list the people who may see
-// it (data.members); every statement below leaves out the projects hidden from the person asking,
-// so what they can't see they can't change either.
+// it; every statement below leaves out the projects hidden from the person asking, so what they
+// can't see they can't change either.
 
 import { createPostgresAccounts } from './postgres-accounts.js';
 import { emptyCollections, HttpError, isShared, OWNER, projectOf, stamp, TEAM } from './records.js';
@@ -39,12 +39,14 @@ const SCHEMA = [
     epoch int not null default 0,
     horizon bigint not null default 0
   )`,
-  // Deleted records stay for a while without data, to tell other browsers they are gone.
+  // Deleted records stay for a while without data, to tell other browsers they are gone. A project
+  // keeps its members then, so the traces of a private one don't show up for others.
   `create table if not exists daily_data (
     space text not null,
     collection text not null,
     id text not null,
     project_id text,
+    members jsonb,
     version bigint not null,
     data jsonb,
     updated_at timestamptz not null default now(),
@@ -62,17 +64,16 @@ const SCHEMA = [
   )`,
   `create table if not exists daily_logins (
     slot bigint not null,
-    source text not null,
+    name text not null,
     attempts int not null,
-    primary key (slot, source)
+    primary key (slot, name)
   )`,
   'create table if not exists daily_config (name text primary key, value jsonb not null)',
 ];
 
 // In every statement about someone's view of the data, $1 is their id.
 
-const HIDDEN = `select id from daily_data where space = '${TEAM}' and collection = 'projects'
-  and jsonb_typeof(data->'members') = 'array' and not (data->'members' ? $1::text)`;
+const HIDDEN = `select id from daily_data where space = '${TEAM}' and collection = 'projects' and not (members ? $1::text)`;
 
 /** Rows of table alias `t` that belong to this person or are shared with them. */
 const visible = (t) => `(${t}.space = $1::text or (${t}.space = '${TEAM}' and (${t}.project_id is null or ${t}.project_id not in (${HIDDEN}))))`;
@@ -84,13 +85,39 @@ select s, 1 from jsonb_array_elements_text($2::jsonb) as s
 where s in ('${TEAM}', $1::text) or exists (select 1 from daily_accounts where id = s)
 on conflict (space) do update set version = daily_spaces.version + 1`;
 
+// The same turns for the other statements that change many records. The order is that of $2 above,
+// which is by character code; two transactions that lock in different orders could block each other.
+const LOCK_SPACES_SQL = 'select space from daily_spaces order by space collate "C" for update';
+
 const NEW_EPOCH_SQL = `update daily_spaces set epoch = epoch + 1 where space = '${TEAM}'`;
 
-// Sharing a project shows people records older than their version, and unsharing takes some away.
-const EPOCH_IF_SHARING_CHANGED_SQL = `${NEW_EPOCH_SQL} and exists (
-  select 1 from jsonb_array_elements($1::jsonb) as r
-  join daily_data as d on d.space = '${TEAM}' and d.collection = 'projects' and d.id = r->'d'->>'id' and d.data is not null
-  where nullif(d.data->'members', 'null') is distinct from nullif(r->'d'->'members', 'null')
+// The rows `r` of a batch are { s: space, c: collection, p: project, d: record }.
+
+/** Who may see the project in row `r`; null means everyone. */
+const MEMBERS = `case when r->>'c' = 'projects' and jsonb_typeof(r->'d'->'members') = 'array' then r->'d'->'members' end`;
+
+/** Nothing can be put into a project that is deleted, or hidden from this person. */
+const MAY_ENTER = `(r->>'p' is null or (r->>'p' not in (${HIDDEN}) and (r->>'c' = 'projects' or not exists (
+  select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and p.id = r->>'p' and p.data is null
+))))`;
+
+// Browsers ask for what changed after their version. That isn't enough when a project gets other
+// members, or something moves to a project that other people see: then someone lacks older records
+// or still has some to take away. $2 lists what says who may see a project, or what is in one.
+const EPOCH_IF_SHARING_CHANGED_SQL = `${NEW_EPOCH_SQL} and (
+  exists (
+    select 1 from jsonb_array_elements($2::jsonb) as r
+    join daily_data as d on d.space = '${TEAM}' and d.project_id = r->'d'->>'id'
+    left join daily_data as now on now.space = '${TEAM}' and now.collection = 'projects' and now.id = d.project_id
+    where r->>'c' = 'projects' and now.members is distinct from ${MEMBERS} and d.project_id not in (${HIDDEN})
+  ) or exists (
+    select 1 from jsonb_array_elements($2::jsonb) as r
+    join daily_data as d on d.space = '${TEAM}' and d.collection = r->>'c' and d.id = r->'d'->>'id'
+    left join daily_data as here on here.space = '${TEAM}' and here.collection = 'projects' and here.id = d.project_id
+    left join daily_data as there on there.space = '${TEAM}' and there.collection = 'projects' and there.id = r->>'p'
+    where r->>'c' <> 'projects' and d.project_id is distinct from r->>'p' and (d.project_id is null or d.project_id not in (${HIDDEN}))
+      and (here.members is distinct from there.members or (r->>'p' is not null and there.id is null))
+  )
 ) returning epoch`;
 
 const VERSIONS_SQL = `select
@@ -120,17 +147,36 @@ select epoch::int as epoch, team::text as team, mine::text as mine, partial,
   ) as records
 from answer`;
 
-// $2 is a list of { s: space, c: collection, p: project, d: record }. A record can't be put into a
-// project that is hidden or deleted, nor replace one that is in a hidden project.
-const UPSERT_SQL = `insert into daily_data (space, collection, id, project_id, version, data)
-select r->>'s', r->>'c', r->'d'->>'id', r->>'p', s.version, r->'d'
+// The next three return what they stored, so the browser hears what was refused.
+
+// Whole records: new ones, and deleted ones brought back.
+const UPSERT_SQL = `insert into daily_data (space, collection, id, project_id, members, version, data)
+select r->>'s', r->>'c', r->'d'->>'id', r->>'p', ${MEMBERS}, s.version, r->'d'
 from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
-where r->>'p' is null or (r->>'p' not in (${HIDDEN}) and (r->>'c' = 'projects' or not exists (
-  select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and p.id = r->>'p' and p.data is null
-)))
+where ${MAY_ENTER}
 on conflict (space, collection, id) do update
-set data = excluded.data, project_id = excluded.project_id, version = excluded.version, updated_at = now()
-where daily_data.project_id is null or daily_data.project_id not in (${HIDDEN})`;
+set data = excluded.data, project_id = excluded.project_id, members = excluded.members, version = excluded.version, updated_at = now()
+where daily_data.project_id is null or daily_data.project_id not in (${HIDDEN})
+returning collection, id`;
+
+// Single fields, so people who change different things about a record don't undo each other's
+// work. Deleted records stay deleted. A row without `p` leaves the record in its project.
+const PATCH_SQL = `update daily_data as t
+set data = t.data || (r->'d'), version = s.version, updated_at = now(),
+  project_id = case when r ? 'p' then r->>'p' else t.project_id end,
+  members = case when t.collection = 'projects' and r->'d' ? 'members' then ${MEMBERS} else t.members end
+from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
+where t.space = r->>'s' and t.collection = r->>'c' and t.id = r->'d'->>'id' and t.data is not null and ${visible('t')}
+  and (not (r ? 'p') or ${MAY_ENTER})
+returning t.collection, t.id`;
+
+// Fields of settings, which are made when they don't exist yet.
+const PATCH_META_SQL = `insert into daily_data (space, collection, id, version, data)
+select r->>'s', r->>'c', r->'d'->>'id', s.version, r->'d'
+from jsonb_array_elements($1::jsonb) as r join daily_spaces as s on s.space = r->>'s'
+on conflict (space, collection, id) do update
+set data = coalesce(daily_data.data, '{}') || excluded.data, version = excluded.version, updated_at = now()
+returning collection, id`;
 
 // $2 is a list of { s: space, c: collection, id }.
 const DELETE_SQL = `update daily_data as t set data = null, version = s.version, updated_at = now()
@@ -152,7 +198,7 @@ join daily_accounts as a on a.id = n->>'to'
 join daily_spaces as s on s.space = a.id
 where not exists (
   select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and p.id = n->'d'->>'projectId'
-    and jsonb_typeof(p.data->'members') = 'array' and not (p.data->'members' ? a.id)
+    and not (p.members ? a.id)
 )
 on conflict (space, collection, id) do nothing
 returning space`;
@@ -174,9 +220,17 @@ const pruneSql = (condition, keep) => `delete from daily_backups where user_id =
   select id from daily_backups where user_id = $1::text and ${condition} order by saved_at desc, id desc limit ${keep}
 )`;
 
-const COUNT_LOGIN_SQL = `insert into daily_logins (slot, source, attempts) values ($1::bigint, $2::text, 1), ($1::bigint, '*', 1)
-on conflict (slot, source) do update set attempts = daily_logins.attempts + 1
-returning source, attempts`;
+const COUNT_LOGIN_SQL = `insert into daily_logins (slot, name, attempts) values ($1::bigint, $2::text, 1)
+on conflict (slot, name) do update set attempts = daily_logins.attempts + 1
+returning attempts`;
+
+// Takes someone off every project's list, deleted ones included.
+const LEAVE_PROJECTS_SQL = `update daily_data set members = members - $1::text, data = jsonb_set(data, '{members}', members - $1::text)
+where space = '${TEAM}' and collection = 'projects' and members ? $1::text`;
+
+const DELETE_UNSEEN_SQL = `delete from daily_data where space = '${TEAM}' and project_id in (
+  select id from daily_data where space = '${TEAM}' and collection = 'projects' and members = '[]'
+)`;
 
 const TIDY_SQL = `with gone as (
   delete from daily_data where (data is null or collection = 'inbox') and updated_at < now() - interval '60 days' returning space, version
@@ -209,35 +263,31 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
     /** The data as one person sees it. */
     open: (userId) => createStore(userId, { query, transaction, today }),
 
-    /** Deletes what only this person could see. Shared projects stay. */
+    /** Deletes what only this person could see. Projects shared with others stay. */
     async erase(userId) {
       if (userId === OWNER) throw new HttpError(400, 'The first account can’t be deleted');
       await transaction([
+        [LOCK_SPACES_SQL, []],
         [NEW_EPOCH_SQL, []],
-        [
-          `delete from daily_data where space = '${TEAM}' and project_id in (
-            select id from daily_data where space = '${TEAM}' and collection = 'projects' and data->'members' = jsonb_build_array($1::text)
-          )`,
-          [userId],
-        ],
+        [LEAVE_PROJECTS_SQL, [userId]],
+        [DELETE_UNSEEN_SQL, []],
         ['delete from daily_data where space = $1::text', [userId]],
         ['delete from daily_spaces where space = $1::text', [userId]],
         ['delete from daily_backups where user_id = $1::text', [userId]],
       ]);
     },
 
-    /** Counts a sign-in attempt and returns how many there were in this time slot. */
-    async countLogin(source, slot) {
-      const [rows] = await transaction([
-        [COUNT_LOGIN_SQL, [slot, source]],
+    /** Counts an attempt under a name and returns how many there were in this time slot. */
+    async countLogin(name, slot) {
+      const [[{ attempts }]] = await transaction([
+        [COUNT_LOGIN_SQL, [slot, name]],
         ['delete from daily_logins where slot < $1::bigint', [slot]],
       ]);
-      const attempts = (name) => rows.find((r) => r.source === name)?.attempts ?? 0;
-      return { source: attempts(source), total: attempts('*') };
+      return attempts;
     },
 
-    async clearLogins(source) {
-      await query('delete from daily_logins where source = $1::text', [source]);
+    async clearLogins(names) {
+      await query('delete from daily_logins where name in (select value from jsonb_array_elements_text($1::jsonb))', [JSON.stringify(names)]);
     },
 
     /** Reads a server setting, storing `create()` as its value the first time. */
@@ -247,6 +297,12 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
       if (found) return found.value;
       await query('insert into daily_config (name, value) values ($1::text, $2::jsonb) on conflict do nothing', [name, JSON.stringify(create())]);
       return (await read())[0].value;
+    },
+
+    /** True the first time it is called with this name, and never again. */
+    async once(name) {
+      const rows = await query('insert into daily_config (name, value) values ($1::text, $2::jsonb) on conflict do nothing returning name', [name, 'true']);
+      return rows.length > 0;
     },
 
     /** Browsers that want push notifications. */
@@ -270,7 +326,10 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
 
     /** Removes old notifications and traces of deleted records. */
     async tidy() {
-      await query(TIDY_SQL);
+      await transaction([
+        [LOCK_SPACES_SQL, []],
+        [TIDY_SQL, []],
+      ]);
     },
   };
 }
@@ -284,13 +343,25 @@ function createStore(userId, { query, transaction, today }) {
     [kind === 'daily' ? pruneSql("kind = 'daily'", KEEP_DAILY_BACKUPS) : pruneSql("kind <> 'daily'", KEEP_OTHER_BACKUPS), [userId]],
   ];
 
+  const toRow = ({ c, d, patch }) => ({ s: spaceOf(c, d.id), c, d, ...(patch && !('projectId' in d) ? {} : { p: projectOf(c, d) }) });
+
   /** Projects go first, so records can follow into a project that is new or was brought back. */
   function putStatements(put) {
-    const rows = put.map(({ c, d }) => ({ s: spaceOf(c, d.id), c, p: projectOf(c, d), d }));
-    return [rows.filter((r) => r.c === 'projects'), rows.filter((r) => r.c !== 'projects')]
-      .filter((list) => list.length)
-      .map((list) => [UPSERT_SQL, [userId, JSON.stringify(list)]]);
+    const rows = (test) => put.filter(test).map(toRow);
+    const isProject = ({ c }) => c === 'projects';
+    return [
+      [UPSERT_SQL, rows((x) => isProject(x) && !x.patch)],
+      [PATCH_SQL, rows((x) => isProject(x) && x.patch)],
+      [UPSERT_SQL, rows((x) => !isProject(x) && !x.patch)],
+      [PATCH_SQL, rows((x) => !isProject(x) && x.c !== 'meta' && x.patch)],
+      [PATCH_META_SQL, rows((x) => x.c === 'meta' && x.patch)],
+    ]
+      .filter(([, list]) => list.length)
+      .map(([sql, list]) => [sql, sql === PATCH_META_SQL ? [JSON.stringify(list)] : [userId, JSON.stringify(list)]]);
   }
+
+  /** Whether a change can alter who sees something: only then other browsers may have to start over. */
+  const concernsSharing = ({ c, d, patch }) => c !== 'meta' && isShared(c, d.id) && (!patch || (c === 'projects' ? 'members' : 'projectId') in d);
 
   async function replace(collections, kind) {
     const put = Object.entries(collections)
@@ -330,10 +401,13 @@ function createStore(userId, { query, transaction, today }) {
       return { version, collections };
     },
 
-    /** Saves a batch; `notified` lists the people it left a notification for. */
+    /**
+     * Saves a batch. `refused` lists the records it couldn't change, because they were deleted or
+     * are hidden from this person; `notified` the people it left a notification for.
+     */
     async apply({ put, del, notify = [] }) {
       const touched = new Set([...put.map((p) => spaceOf(p.c, p.d.id)), ...del.map((x) => spaceOf(x.c, x.id)), ...notify.map((n) => n.to)]);
-      const projects = put.filter((p) => p.c === 'projects');
+      const sharing = put.filter(concernsSharing);
       const deletedProjects = del.filter((x) => x.c === 'projects').map((x) => x.id);
       const named = {};
       const statements = [];
@@ -345,10 +419,12 @@ function createStore(userId, { query, transaction, today }) {
       add([BUMP_SQL, [userId, JSON.stringify([...touched].sort())]]);
       // The day's first change keeps a copy of how things were; after that this does nothing.
       for (const statement of backupStatements('daily', `daily-${today()}`)) add(statement);
-      if (projects.length) add([EPOCH_IF_SHARING_CHANGED_SQL, [JSON.stringify(projects)]], 'sharing');
+      if (sharing.length) add([EPOCH_IF_SHARING_CHANGED_SQL, [userId, JSON.stringify(sharing.map(toRow))]], 'sharing');
       if (del.length) add([DELETE_SQL, [userId, JSON.stringify(del.map(({ c, id }) => ({ s: spaceOf(c, id), c, id })))]]);
       if (deletedProjects.length) add([DELETE_CONTENTS_SQL, [JSON.stringify(deletedProjects)]]);
+      const firstPut = statements.length;
       for (const statement of putStatements(put)) add(statement);
+      const afterPuts = statements.length;
       if (notify.length) add([NOTIFY_SQL, [userId, JSON.stringify(notify)]], 'notify');
       add([VERSIONS_SQL, [userId]], 'versions');
 
@@ -356,10 +432,12 @@ function createStore(userId, { query, transaction, today }) {
       const [after] = results[named.versions];
       const before = (count, space) => String(Number(count) - (touched.has(space) ? 1 : 0));
       const sharingChanged = named.sharing !== undefined && results[named.sharing].length > 0;
+      const stored = new Set(results.slice(firstPut, afterPuts).flat().map((r) => `${r.collection}/${r.id}`));
       return {
         // Without a base the browser loads everything again, as it must when sharing changed.
         base: sharingChanged ? null : token({ epoch: after.epoch, team: before(after.team, TEAM), mine: before(after.mine, userId) }),
         version: token(after),
+        refused: put.filter(({ c, d }) => !stored.has(`${c}/${d.id}`)).map(({ c, d }) => ({ c, id: d.id })),
         notified: named.notify === undefined ? [] : [...new Set(results[named.notify].map((r) => r.space))],
       };
     },

@@ -9,6 +9,10 @@ import { HttpError, parseChanges, parseCollections } from './storage/records.js'
 
 const compress = promisify(gzip);
 const MIN_COMPRESS_CHARS = 1024;
+const MIN_CRON_SECRET = 16;
+
+/** Postgres can't store a NUL character or half of an emoji, so those are taken out on arrival. */
+const storable = (key, value) => (typeof value === 'string' ? value.toWellFormed().replaceAll('\0', '') : value);
 
 /**
  * The JSON API, shared by the local server (server/index.js) and the Vercel function (api/index.js).
@@ -34,10 +38,11 @@ export function createApp({ storage, setupCode, cronSecret = '', publicDeploymen
 
   // Vercel calls this once a day (see "crons" in vercel.json) and sends CRON_SECRET along.
   api.get('/cron/morning', async (req, res) => {
-    if (!cronSecret) throw new HttpError(503, 'Add CRON_SECRET in Vercel to turn on the daily job');
+    if (cronSecret.length < MIN_CRON_SECRET) throw new HttpError(503, `Add CRON_SECRET (at least ${MIN_CRON_SECRET} characters) in Vercel to turn on the daily job`);
     if (!sameText(req.get('authorization') ?? '', `Bearer ${cronSecret}`)) throw new HttpError(401, 'Not allowed');
     if (!storage.accounts) throw new HttpError(503, 'The daily job needs a database');
-    res.json({ ok: true, ...(await runMorning({ storage, push, rules: await loadRules() })) });
+    const result = await runMorning({ storage, push, rules: await loadRules() });
+    res.status(result.failed ? 500 : 200).json({ ok: !result.failed, ...result });
   });
 
   api.use(accounts.open);
@@ -60,16 +65,16 @@ export function createApp({ storage, setupCode, cronSecret = '', publicDeploymen
 
   // An import holds everything, so the browser sends it compressed; the limit is its full size.
   // It replaces the shared projects too, which is why it takes an admin.
-  api.post('/import', accounts.adminOnly, express.json({ limit: '64mb' }), async (req, res) => {
+  api.post('/import', accounts.adminOnly, express.json({ limit: '64mb', reviver: storable }), async (req, res) => {
     res.json({ ok: true, ...(await req.store.replace(parseCollections(req.body?.collections))) });
   });
 
-  api.use(express.json({ limit: '4mb' }));
+  api.use(express.json({ limit: '4mb', reviver: storable }));
 
   api.post('/batch', async (req, res) => {
-    const { base, version, notified = [] } = await req.store.apply(parseChanges(req.body));
+    const { base, version, refused, notified = [] } = await req.store.apply(parseChanges(req.body));
     if (push && notified.length) await push.wake(notified);
-    res.json({ ok: true, base, version });
+    res.json({ ok: true, base, version, refused });
   });
 
   api.get('/backups', async (req, res) => {
@@ -116,6 +121,9 @@ export function createApp({ storage, setupCode, cronSecret = '', publicDeploymen
 
   // eslint-disable-next-line no-unused-vars
   api.use((err, req, res, next) => {
+    // Postgres understood the statement but can't store these values. Sending them again won't help,
+    // and an answer that says so keeps the browser from trying for ever.
+    if (/^22/.test(err.code)) return res.status(422).json({ error: 'This contains something that can’t be stored.' });
     const status = Number(err.status ?? err.statusCode) || 500;
     if (status >= 500 && status !== 503) console.error(err);
     if (err.expose || status < 500) return res.status(status).json({ error: err.message });
