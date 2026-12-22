@@ -230,7 +230,7 @@ export function SettingsPage() {
         <div className="setting-row">
           <div>
             <strong>Export</strong>
-            <p className="muted small">Download everything as one JSON file, as a backup or to move to another install.</p>
+            <p className="muted small">Download everything but the files on tasks as one JSON file, as a backup or to move to another install.</p>
           </div>
           <span className="row-gap">
             <button type="button" className="btn ghost" onClick={() => exportCsv(`daily-tasks-${todayKey()}.csv`, taskRows(db))} title="All tasks, to open in Excel">

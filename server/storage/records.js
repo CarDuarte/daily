@@ -74,6 +74,13 @@ function checkRecord(d, maxChars = MAX_RECORD_CHARS) {
   if (JSON.stringify(d).length > maxChars) throw new HttpError(413, `Record "${d.id}" is too large`);
 }
 
+/** The list of files on a task is kept by the server (see files.js), so nobody can add one that isn't theirs to give. */
+function withoutFiles(c, d) {
+  if (c !== 'tasks' || !d || !('files' in d)) return d;
+  const { files, ...rest } = d;
+  return rest;
+}
+
 /** An empty list would lock everyone out of the project for good. */
 function checkMembers({ members }) {
   if (!Array.isArray(members)) return;
@@ -90,8 +97,9 @@ export function parseChanges(body) {
   if (![put, del, notify].every(Array.isArray)) throw new HttpError(400, '"put", "del" and "notify" must be arrays');
   if (put.length + del.length > MAX_CHANGES || notify.length > MAX_NOTICES) throw new HttpError(413, 'Too many changes in one request');
   const puts = new Map();
-  for (const p of put) {
-    checkCollection(p?.c);
+  for (const { c, d: given, patch } of put.map((x) => x ?? {})) {
+    checkCollection(c);
+    const p = { c, d: withoutFiles(c, given), patch };
     checkRecord(p.d);
     if (p.c === 'projects') checkMembers(p.d);
     const key = `${p.c}/${p.d.id}`;
@@ -126,7 +134,8 @@ export function parseCollections(input) {
     const list = input[c] ?? [];
     if (!Array.isArray(list)) throw new HttpError(400, `"${c}" must be an array`);
     const byId = new Map();
-    for (const d of list) {
+    for (const given of list) {
+      const d = withoutFiles(c, given);
       checkRecord(d);
       byId.set(d.id, d);
     }

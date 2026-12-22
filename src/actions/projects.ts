@@ -2,7 +2,7 @@ import { categoricalAt } from '../lib/colors';
 import { newId } from '../lib/ids';
 import { groupDefaults, nextOrder, projectDefaults } from '../lib/logic';
 import { navigate, parseRoute } from '../router';
-import { openTaskAtom } from '../state';
+import { openTaskAtom, sessionAtom } from '../state';
 import type { Changes, DB, Group, Project, Timer } from '../types';
 import { confirmDialog } from './feedback';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
@@ -40,11 +40,18 @@ export const PROJECT_TEMPLATES: { id: ProjectTemplate; name: string; groups: str
   { id: 'phases', name: 'Planning · In progress · Review', groups: ['Planning', 'In progress', 'Review'] },
 ];
 
+/** Who sees a new project: only you, until you share it. Null means everyone. */
+export function startingMembers(): string[] | null {
+  const session = sessionAtom.get();
+  return session?.accounts && session.user ? [session.user.id] : null;
+}
+
 export function createProject(data: Partial<Project>, template: ProjectTemplate = 'simple'): Project {
   const d = db();
   const stamp = now();
   const project: Project = {
     ...projectDefaults(),
+    members: startingMembers(),
     color: categoricalAt(d.projects.length),
     ...data,
     id: newId(),
@@ -70,6 +77,14 @@ export function createProject(data: Partial<Project>, template: ProjectTemplate 
 export function updateProject(id: string, patch: Partial<Project>) {
   const project = db().projects.find((p) => p.id === id);
   if (project && Object.keys(patch).length) commit({ put: [put('projects', { ...project, ...patch, updatedAt: now() })], del: [] }, 'edit project');
+}
+
+/** Hides projects from everyone but you. */
+export function makePrivate(projects: Project[]) {
+  const stamp = now();
+  const puts = projects.map((p) => put('projects', { ...p, members: startingMembers(), updatedAt: stamp }));
+  const message = projects.length === 1 ? `Only you can see “${projects[0].name}” now.` : `Only you can see these ${projects.length} projects now.`;
+  toastUndo(message, commit({ put: puts, del: [] }, 'make private'));
 }
 
 export function deleteProject(id: string): Step | null {

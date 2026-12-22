@@ -8,7 +8,9 @@ import {
   deleteActivity,
   deleteRoutine,
   dismissToast,
+  mayReach,
   PROJECT_TEMPLATES,
+  startingMembers,
   updateActivity,
   updateProject,
   updateRoutine,
@@ -49,7 +51,7 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
   const [progressMode, setProgressMode] = useState(existing?.progressMode ?? 'auto');
   const [manualProgress, setManualProgress] = useState(existing?.manualProgress ?? 0);
   const [template, setTemplate] = useState<ProjectTemplate>('simple');
-  const [members, setMembers] = useState(existing?.members ?? null);
+  const [members, setMembers] = useState(existing ? existing.members : startingMembers());
   const accounts = useAtom(sessionAtom)?.accounts;
 
   useEffect(() => {
@@ -59,8 +61,9 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
   const datesOk = !startDate || !dueDate || startDate <= dueDate;
   const valid = name.trim() !== '' && datesOk;
 
-  const save = () => {
+  const save = async () => {
     if (!valid) return;
+    if (opened && !(await mayReach(db.tasks.filter((t) => t.projectId === opened.id), members))) return;
     const data = {
       name: name.trim(),
       icon: icon.trim() || '📁',
@@ -103,7 +106,7 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn primary" onClick={save} disabled={!valid}>
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={!valid}>
             {existing ? 'Save changes' : 'Create project'}
           </button>
         </>
@@ -113,7 +116,7 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          save();
+          void save();
         }}
       >
         <div className="field-row">

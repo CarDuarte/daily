@@ -192,7 +192,7 @@ describe('Postgres storage, shared by several people', () => {
     const { storage, ana, ben, eva } = await team();
     await ben.apply(change(project('p', ['ben', 'eva']), task('t'), project('p2', ['ana', 'ben'])));
     await storage.erase('eva');
-    expect((await ben.state()).collections.projects.map((p) => p.members)).toEqual([['ben'], ['ana', 'ben']]);
+    expect((await ben.state()).collections.projects.map((p) => p.members.join()).sort()).toEqual(['ana,ben', 'ben']);
     await storage.erase('ben'); // Now nobody is left who could see p.
     expect((await ana.state()).collections.projects.map((p) => [p.id, p.members])).toEqual([['p2', ['ana']]]);
     expect(await database.query('select id from daily_data where project_id = $1', ['p'])).toEqual([]);

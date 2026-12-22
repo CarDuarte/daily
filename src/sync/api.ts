@@ -47,11 +47,15 @@ export class ApiError extends Error {
   }
 }
 
+/** `body` is sent as JSON, or as it is when it is part of a file. */
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeout = TIMEOUT_MS): Promise<T> {
   const headers: Record<string, string> = userId ? { 'X-Daily-User': userId } : {};
   let payload: BodyInit | undefined;
   let keepalive = false;
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    headers['Content-Type'] = 'application/octet-stream';
+    payload = body;
+  } else if (body !== undefined) {
     const json = JSON.stringify(body);
     headers['Content-Type'] = 'application/json';
     const bytes = byteLength(json);
@@ -120,6 +124,11 @@ export const api = {
   batch: (changes: Changes) => request<SaveResult>('POST', '/batch', changes),
   replaceAll: (collections: Record<WireCollection, WireRecord[]>) =>
     request<SaveResult>('POST', '/import', { collections }, LONG_TIMEOUT_MS),
+  startFile: (taskId: string, name: string, size: number) => request<{ id: string; partBytes: number }>('POST', '/files', { taskId, name, size }),
+  sendPart: (id: string, index: number, part: Blob) => request<{ ok: true }>('POST', `/files/${encodeURIComponent(id)}/parts/${index}`, part, LONG_TIMEOUT_MS),
+  finishFile: (id: string) => request<SaveResult>('POST', `/files/${encodeURIComponent(id)}/finish`, {}),
+  removeFile: (id: string) => request<SaveResult>('POST', `/files/${encodeURIComponent(id)}/remove`, {}),
+  restoreFile: (id: string) => request<SaveResult>('POST', `/files/${encodeURIComponent(id)}/restore`, {}),
   backups: () => request<{ backups: BackupInfo[] }>('GET', '/backups'),
   createBackup: () => request<{ id: string | null }>('POST', '/backups', {}, LONG_TIMEOUT_MS),
   readBackup: (id: string) => request<{ collections: RawCollections }>('GET', `/backups/${encodeURIComponent(id)}`, undefined, LONG_TIMEOUT_MS),

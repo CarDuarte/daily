@@ -64,7 +64,7 @@ export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, 
 export const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean);
 
 export const textOf = (task: Task) =>
-  plain([task.title, ...task.tags.map((t) => `#${t}`), task.notes, ...task.subtasks.map((s) => s.title)].join('\n'));
+  plain([task.title, ...task.tags.map((t) => `#${t}`), task.notes, ...task.files.map((f) => f.name), ...task.subtasks.map((s) => s.title)].join('\n'));
 
 export function matcher(filter: Filter, settings: Settings, today = todayKey()): (task: Task) => boolean {
   const words = wordsOf(filter.text);

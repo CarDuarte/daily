@@ -33,6 +33,7 @@ export function defaultSettings(): Settings {
     views: [],
     favorites: [],
     collapsed: [],
+    inboxProject: null,
     weekStartsOn: 1,
     dailyGoalMinutes: 360,
   };
@@ -73,6 +74,7 @@ export function taskDefaults(settings: Settings): Omit<Task, 'id' | 'projectId' 
     estimateHours: null,
     tags: [],
     notes: '',
+    files: [],
     subtasks: [],
     repeat: null,
     order: 0,
@@ -257,12 +259,14 @@ export function routineStreak(routine: Routine, checks: Record<string, string[]>
 
 // ---------- first run
 
-/** `user` is the first person to sign in, who then is also the first one tasks can belong to. */
+/** `user` is who it is for when there are accounts: only they see its projects, and tasks can belong to them. */
 export function buildSeed(today: string, user?: User | null): DB {
   const now = new Date().toISOString();
   const stamps = { createdAt: now, updatedAt: now };
   const settings = defaultSettings();
-  if (user?.name) settings.people = [{ id: user.id, name: user.name, color: 'blue', account: user.id }];
+  settings.inboxProject = 'seed-inbox';
+  if (user) settings.people = [{ id: user.id, name: user.name, color: 'blue', account: user.id }];
+  const members = user ? [user.id] : null;
   const projects: Project[] = [
     {
       ...projectDefaults(),
@@ -272,6 +276,7 @@ export function buildSeed(today: string, user?: User | null): DB {
       icon: '📥',
       color: 'gray',
       description: 'Quick tasks that don’t belong to a project yet.',
+      members,
       order: 0,
     },
     {
@@ -284,6 +289,7 @@ export function buildSeed(today: string, user?: User | null): DB {
       description: 'A short tour of what Daily can do. Delete this project when you are done with it.',
       startDate: today,
       dueDate: addDays(today, 7),
+      members,
       order: 1,
     },
   ];

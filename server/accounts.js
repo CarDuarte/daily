@@ -18,7 +18,8 @@ const NEW_CODE = `set a new SETUP_CODE (at least ${MIN_SETUP_CODE} characters) i
 
 const LOCAL_USER = { id: OWNER, name: '', login: '', role: 'admin' };
 
-export function createAccounts({ storage, setupCode = '', publicDeployment = false, passwordCost = DEFAULT_COST, now = Date.now }) {
+/** `maxFileBytes` is the largest file that can be added to a task; null when there is nowhere to keep files. */
+export function createAccounts({ storage, setupCode = '', publicDeployment = false, passwordCost = DEFAULT_COST, maxFileBytes = null, now = Date.now }) {
   const { accounts } = storage;
   const throttle = accounts && createLoginThrottle(storage, { now });
   // The __Host- prefix keeps other sites under the same domain from setting this cookie.
@@ -134,7 +135,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
   const body = express.json({ limit: '10kb' });
 
   open.get('/session', async (req, res) => {
-    const session = { accounts: Boolean(accounts), user: null, setup: null, configError: null };
+    const session = { accounts: Boolean(accounts), user: null, setup: null, configError: null, maxFileBytes };
     try {
       session.user = withoutSession(await userOf(req, res));
       if (!session.user && (await noAccountYet())) {

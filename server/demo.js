@@ -55,7 +55,8 @@ export async function createTeamDemoStorage() {
   const collections = demoCollections();
   const settings = collections.meta.find((m) => m.id === 'settings');
   settings.people = settings.people.map((person) => ({ ...person, account: person.id === 'alex' ? OWNER : person.id }));
-  collections.projects.find((p) => p.name === 'Learning').members = [OWNER];
+  for (const p of collections.projects) if (p.name === 'Learning' || p.name === 'Inbox') p.members = [OWNER];
+  collections.meta.find((m) => m.id === 'prefs').inboxProject = 'seed-inbox';
   await storage.open(OWNER).replace(collections);
   return { ...storage, demoPassword: DEMO_PASSWORD, demoLogins: ['alex@example.com', 'priya@example.com', 'sam@example.com'] };
 }

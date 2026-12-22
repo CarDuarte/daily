@@ -1,9 +1,10 @@
 // Accounts: who can sign in, which person they are, and who sees a project.
 
 import { useState } from 'react';
-import { Check, Copy, Ellipsis, KeyRound, Lock, Power, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
-import { addPersonFor, confirmDialog, errorMessage, likelyPerson, linkAccount, loadAccounts, toast } from '../actions';
+import { Check, Copy, Ellipsis, KeyRound, Lock, Power, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { addPersonFor, confirmDialog, errorMessage, likelyPerson, linkAccount, loadAccounts, makePrivate, toast } from '../actions';
 import { formatDate, formatRelative, isoToKey } from '../lib/dates';
+import { byOrder } from '../lib/logic';
 import { personOf } from '../lib/people';
 import { NewPassword } from '../pages/Login';
 import { hrefOf } from '../router';
@@ -17,18 +18,27 @@ import { Menu, Modal, Segmented, useAnchor } from './ui';
 const namesOf = (members: string[], accounts: Account[], me: string) =>
   members.filter((id) => id !== me).map((id) => accounts.find((a) => a.id === id)?.name ?? 'someone');
 
-/** A lock on projects that not everyone can see. */
-export function PrivateMark({ project }: { project: Project }) {
+/** Who sees a project, in words, such as “You and Eva”; null when it is only you. */
+export function useWhoSees(project: Project | undefined): string | null {
   const session = useAtom(sessionAtom);
   const accounts = useAtom(accountsAtom);
   const me = useMe();
-  if (!project.members || !session?.accounts) return null;
+  if (!session?.accounts) return null;
+  if (!project?.members) return 'Everyone who can sign in';
   const others = namesOf(project.members, accounts, me.id);
-  const text = others.length ? `Only you and ${others.join(', ')} can see this` : 'Only you can see this';
+  return others.length ? `You and ${others.join(', ')}` : null;
+}
+
+/** On projects that others can see. Those without it are only yours. */
+export function SharedMark({ project }: { project: Project }) {
+  const who = useWhoSees(project);
+  const text = `${who} can see this`;
   return (
-    <span className="private-mark" title={text}>
-      <Lock size={13} role="img" aria-label={text} />
-    </span>
+    who && (
+      <span className="shared-mark" title={text}>
+        <Users size={14} role="img" aria-label={text} />
+      </span>
+    )
   );
 }
 
@@ -47,10 +57,11 @@ export function AccessField({ members, onChange }: { members: string[] | null; o
         onChange={(v) => onChange(v === 'all' ? null : [me.id])}
         label="Who can see this project"
         options={[
-          { value: 'all', label: 'Everyone' },
           { value: 'some', label: 'Only me and people I choose', icon: <Lock size={13} aria-hidden="true" /> },
+          { value: 'all', label: 'Everyone' },
         ]}
       />
+      {!members && <p className="hint">Everyone who can sign in sees it, and so will anyone you invite later.</p>}
       {members &&
         (accounts.length ? (
           <div className="access-list" role="group" aria-label="People who can see it">
@@ -198,7 +209,10 @@ export function PeopleSection() {
           <UserPlus size={14} aria-hidden="true" /> Invite someone
         </button>
       </div>
-      <p className="muted small">Everyone here works on the same projects, except those kept private. Admins can also invite people, import data and restore backups.</p>
+      <p className="muted small">
+        Each person has their own Inbox, and nobody sees a project of yours until you share it. Admins can also invite people, import data and restore backups.
+      </p>
+      <SharedProjects />
       <ul className="account-list">
         {accounts.map((a) => (
           <AccountRow key={a.id} account={a} onLink={(token) => setLink({ name: a.name, url: linkFor(token) })} />
@@ -215,6 +229,43 @@ export function PeopleSection() {
       )}
       {link && <LinkDialog {...link} onClose={() => setLink(null)} />}
     </section>
+  );
+}
+
+const listed = (names: string[]) => (names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', '));
+
+/** What someone you invite sees from the start. */
+function SharedProjects() {
+  const shared = useDb().projects.filter((p) => !p.members).sort(byOrder);
+  const me = useMe();
+  const others = useAtom(accountsAtom).some((a) => a.id !== me.id && !a.waiting);
+  if (!shared.length) return null;
+  const count = `${shared.length} project${shared.length === 1 ? '' : 's'}`;
+  const hide = async () => {
+    const ok = await confirmDialog({
+      title: `Make ${count} private?`,
+      message: 'Only you will see them. To share one again, choose Edit on it and change “Who can see it”.',
+      confirmLabel: 'Make private',
+    });
+    if (ok) makePrivate(shared);
+  };
+  return (
+    <div className="setting-row">
+      <div className="min0">
+        <strong>{count} shared with everyone</strong>
+        <p className="muted small">Whoever you invite sees {listed(shared.map((p) => p.name))}.</p>
+      </div>
+      {/* Someone else may be working in them, so then it takes a look at each. */}
+      {others ? (
+        <a className="btn" href="#/projects">
+          Show projects
+        </a>
+      ) : (
+        <button type="button" className="btn" onClick={() => void hide()}>
+          <Lock size={14} aria-hidden="true" /> Make private
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -320,7 +371,8 @@ function PersonOf({ account }: { account: Account }) {
 }
 
 function InviteDialog({ onClose, onInvited }: { onClose: () => void; onInvited: (account: Account, token: string) => void }) {
-  const { settings } = useDb();
+  const { settings, projects } = useDb();
+  const shared = projects.filter((p) => !p.members).length;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<User['role']>('member');
@@ -372,6 +424,11 @@ function InviteDialog({ onClose, onInvited }: { onClose: () => void; onInvited: 
             { value: 'admin', label: 'Admin' },
           ]}
         />
+        <p className="hint">
+          They get an Inbox of their own
+          {shared ? ` and see the ${shared === 1 ? 'project that is' : `${shared} projects that are`} shared with everyone` : ''}. To let them see another project, choose Edit on it and tick their name
+          under “Who can see it”.
+        </p>
         {error && (
           <p className="form-error" role="alert">
             {error}

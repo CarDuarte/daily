@@ -10,10 +10,11 @@ const isEntity = (c: WireCollection): c is EntityCollection => (ENTITY_COLLECTIO
 // ---------- settings: labels are shared, preferences are personal, so they are two records
 
 export const labelsOf = ({ statuses, priorities, people }: Settings): Labels => ({ statuses, priorities, people });
-export const prefsOf = ({ views, favorites, collapsed, weekStartsOn, dailyGoalMinutes }: Settings): Prefs => ({
+export const prefsOf = ({ views, favorites, collapsed, inboxProject, weekStartsOn, dailyGoalMinutes }: Settings): Prefs => ({
   views,
   favorites,
   collapsed,
+  inboxProject,
   weekStartsOn,
   dailyGoalMinutes,
 });

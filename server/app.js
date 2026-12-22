@@ -2,6 +2,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import express from 'express';
 import { createAccounts } from './accounts.js';
+import { createFiles } from './files.js';
 import { sameText } from './passwords.js';
 import { createPush, isPushEndpoint } from './push.js';
 import { runMorning } from './morning.js';
@@ -16,21 +17,23 @@ const storable = (key, value) => (typeof value === 'string' ? value.toWellFormed
 
 /**
  * The JSON API, shared by the local server (server/index.js) and the Vercel function (api/index.js).
+ * `blobs` is where the contents of files go, see blobs.js; without it, tasks can't have any.
  * `loadRules` gives the date-based automations and reminders, which the daily job runs.
  */
-export function createApp({ storage, setupCode, cronSecret = '', publicDeployment = false, passwordCost, contact, loadRules, fetch }) {
+export function createApp({ storage, blobs = null, setupCode, cronSecret = '', publicDeployment = false, passwordCost, contact, loadRules, fetch }) {
   const app = express();
   app.disable('x-powered-by');
 
   const api = express.Router();
-  const accounts = createAccounts({ storage, setupCode, publicDeployment, passwordCost });
+  const files = blobs && createFiles({ storage, blobs });
+  const accounts = createAccounts({ storage, setupCode, publicDeployment, passwordCost, maxFileBytes: files?.maxBytes });
   const push = storage.push ? createPush(storage, { contact, fetch }) : null;
 
   api.use((req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    // Requiring JSON on writes means another site can't submit a plain form to this API.
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    // Requiring JSON, or a part of a file, on writes means another site can't submit a plain form to this API.
     const type = String(req.headers['content-type'] ?? '').toLowerCase();
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !type.startsWith('application/json')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !/^application\/(json|octet-stream)\b/.test(type)) {
       return next(new HttpError(415, 'Send JSON with Content-Type: application/json'));
     }
     next();
@@ -41,7 +44,7 @@ export function createApp({ storage, setupCode, cronSecret = '', publicDeploymen
     if (cronSecret.length < MIN_CRON_SECRET) throw new HttpError(503, `Add CRON_SECRET (at least ${MIN_CRON_SECRET} characters) in Vercel to turn on the daily job`);
     if (!sameText(req.get('authorization') ?? '', `Bearer ${cronSecret}`)) throw new HttpError(401, 'Not allowed');
     if (!storage.accounts) throw new HttpError(503, 'The daily job needs a database');
-    const result = await runMorning({ storage, push, rules: await loadRules() });
+    const result = await runMorning({ storage, push, files, rules: await loadRules() });
     res.status(result.failed ? 500 : 200).json({ ok: !result.failed, ...result });
   });
 
@@ -54,6 +57,8 @@ export function createApp({ storage, setupCode, cronSecret = '', publicDeploymen
     req.store = storage.open(req.user.id);
     next();
   });
+
+  if (files) api.use(files.router);
 
   // ?since=<version> answers with what changed after that version, or { unchanged: true }.
   api.get('/state', async (req, res) => {
@@ -121,19 +126,24 @@ export function createApp({ storage, setupCode, cronSecret = '', publicDeploymen
 
   // eslint-disable-next-line no-unused-vars
   api.use((err, req, res, next) => {
+    const answer = (status, error) => {
+      // A file opens in a tab of its own, where this is read by a person.
+      if (req.get('sec-fetch-mode') === 'navigate') return res.status(status).type('text/plain').send(error);
+      res.status(status).json({ error });
+    };
     // Postgres understood the statement but can't store these values. Sending them again won't help,
     // and an answer that says so keeps the browser from trying for ever.
-    if (/^22/.test(err.code)) return res.status(422).json({ error: 'This contains something that can’t be stored.' });
+    if (/^22/.test(err.code)) return answer(422, 'This contains something that can’t be stored.');
     const status = Number(err.status ?? err.statusCode) || 500;
     if (status >= 500 && status !== 503) console.error(err);
-    if (err.expose || status < 500) return res.status(status).json({ error: err.message });
+    if (err.expose || status < 500) return answer(status, err.message);
     // Database errors can name hosts and tables, so only an admin gets to read them.
-    res.status(status).json({
-      error: req.user?.role === 'admin' ? `Server error: ${err.message}` : 'Something went wrong on the server. Its log has the details.',
-    });
+    answer(status, req.user?.role === 'admin' ? `Server error: ${err.message}` : 'Something went wrong on the server. Its log has the details.');
   });
 
   app.use('/api', api);
+  // For running without a daily job, on your own computer.
+  app.locals.tidyFiles = async () => files?.tidy();
   return app;
 }
 

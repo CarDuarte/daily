@@ -26,5 +26,5 @@ function unavailableStorage(message) {
     throw new HttpError(503, message);
   };
   const failing = new Proxy({}, { get: () => fail });
-  return { kind: 'none', accounts: failing, open: () => failing, countLogin: fail, clearLogins: fail };
+  return { kind: 'none', accounts: failing, open: () => failing, files: failing, countLogin: fail, clearLogins: fail };
 }

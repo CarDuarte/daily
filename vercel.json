@@ -15,7 +15,7 @@
   "crons": [{ "path": "/api/cron/morning", "schedule": "0 12 * * *" }],
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/files/).*)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         {

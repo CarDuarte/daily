@@ -16,6 +16,7 @@ describe('wire format', () => {
         views: [{ id: 'v1', name: 'Stuck', query: 'status=stuck' }],
         favorites: ['seed-tour'],
         collapsed: ['seed-tour-next'],
+        inboxProject: 'seed-inbox',
       },
       projects: seed.projects.map((p) => (p.id === 'seed-tour' ? { ...p, favorite: true, members: ['owner'] } : p)),
       groups: seed.groups.map((g) => (g.id === 'seed-tour-next' ? { ...g, collapsed: true } : g)),

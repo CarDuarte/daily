@@ -35,6 +35,7 @@ describe('API on your own computer, with file storage', () => {
       user: { id: 'owner', name: '', login: '', role: 'admin' },
       setup: null,
       configError: null,
+      maxFileBytes: null,
     });
     const put = [
       { c: 'tasks', d: { id: 't1', title: 'Write tests' } },

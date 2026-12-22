@@ -24,6 +24,8 @@ export async function serve(app) {
           if (setCookie) me.cookie = setCookie.split(';')[0];
           return { status: res.status, body: await res.json().catch(() => null), setCookie, headers: res.headers };
         },
+        /** The answer as it is, for something other than JSON. */
+        open: (url) => fetch(base + url, { headers: { Cookie: me.cookie } }),
         get: (url, headers) => me.call('GET', url, undefined, headers),
         post: (url, body = {}, headers) => me.call('POST', url, body, headers),
       };

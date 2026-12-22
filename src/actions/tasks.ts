@@ -3,6 +3,7 @@ import { newId } from '../lib/ids';
 import { applyTaskRules, byOrder, defaultStatusId, firstOfKind, groupDefaults, isDone, nextOrder, taskDefaults } from '../lib/logic';
 import { repeatFrom } from '../lib/repeat';
 import { openTaskAtom } from '../state';
+import { mayReach } from './files';
 import type { Changes, Settings, Task } from '../types';
 import { createGroup, unlinkPuts } from './projects';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
@@ -100,6 +101,7 @@ export function duplicateTask(id: string): Task | null {
     ...original,
     id: newId(),
     title: `${original.title} (copy)`,
+    files: [], // They stay with the original, which decides who can open them.
     subtasks: original.subtasks.map((s) => ({ ...s, id: newId() })),
     order: after ? (original.order + after.order) / 2 : original.order + 1,
     createdAt: stamp,
@@ -153,7 +155,9 @@ export function nudgeTask(taskId: string, direction: -1 | 1) {
   if (neighbor) moveTask(taskId, task.groupId, neighbor.id, direction < 0 ? 'before' : 'after');
 }
 
-export function moveTaskToProject(taskId: string, projectId: string) {
+export async function moveTaskToProject(taskId: string, projectId: string) {
+  const { tasks, projects } = db();
+  if (!(await mayReach(tasks.filter((t) => t.id === taskId), projects.find((p) => p.id === projectId)?.members ?? null))) return;
   const group = db().groups.filter((g) => g.projectId === projectId).sort(byOrder)[0] ?? createGroup(projectId, 'Tasks');
   moveTask(taskId, group.id, null);
 }

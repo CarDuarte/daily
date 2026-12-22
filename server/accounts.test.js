@@ -44,7 +44,7 @@ describe('the first account', () => {
   it('takes the setup code, and can only be made once', async () => {
     const { client } = await open();
     const ana = client();
-    expect((await ana.get('/session')).body).toEqual({ accounts: true, user: null, setup: { codeNeeded: true }, configError: null });
+    expect((await ana.get('/session')).body).toEqual({ accounts: true, user: null, setup: { codeNeeded: true }, configError: null, maxFileBytes: null });
     const account = { name: 'Ana', login: ' Ana@Example.com ', password: PASSWORD };
     expect((await ana.post('/setup', { ...account, code: 'guess' })).status).toBe(401);
     expect((await ana.post('/setup', { ...account, code: CODE, password: 'short' })).status).toBe(400);

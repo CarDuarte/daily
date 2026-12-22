@@ -23,7 +23,7 @@ import { byOrder, isDone, projectProgress } from '../lib/logic';
 import { isMine } from '../lib/people';
 import { hrefOf, type Route, useQuery, useRoute } from '../router';
 import { sessionAtom, useAtom, useDb, useMe } from '../state';
-import { PrivateMark } from './Accounts';
+import { SharedMark } from './Accounts';
 import { NotificationBell, SyncStatus } from './Notifications';
 import { GlobalSearch } from './Search';
 import { quickAddHere } from './Shortcuts';
@@ -126,7 +126,7 @@ export function Sidebar({ route, open }: { route: Route; open: boolean }) {
                   {p.icon}
                 </span>
                 <span className="grow truncate">{p.name}</span>
-                <PrivateMark project={p} />
+                <SharedMark project={p} />
                 <span className="nav-pct num">{projectProgress(p, db.tasks, settings)}%</span>
               </a>
             </li>

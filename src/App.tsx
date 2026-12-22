@@ -2,6 +2,7 @@ import { Component, useEffect, useState, type ReactNode } from 'react';
 import { boot } from './actions';
 import { ActivityDialogHost, ConfirmHost, ProjectDialogHost, Toasts } from './components/Dialogs';
 import { AutomationsHost } from './components/Automations';
+import { useFileGuards } from './components/Files';
 import { QuickAddHost } from './components/QuickAdd';
 import { Sidebar, TopBar } from './components/Shell';
 import { ShortcutsHost, useShortcuts } from './components/Shortcuts';
@@ -119,6 +120,7 @@ function Shell() {
   const [navOpen, setNavOpen] = useState(false);
   useTitle(route);
   useShortcuts();
+  useFileGuards();
   useEffect(handleLaunch, []);
 
   useEffect(() => {

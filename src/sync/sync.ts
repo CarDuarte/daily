@@ -10,7 +10,7 @@ import { onlyCounts } from '../lib/automations';
 import { todayKey } from '../lib/dates';
 import { buildSeed } from '../lib/logic';
 import { applyChanges, everything, fromServer, toCollections } from '../lib/wire';
-import { dbAtom, openTaskAtom, sessionAtom, storageAtom, syncAtom } from '../state';
+import { dbAtom, openTaskAtom, sessionAtom, storageAtom, syncAtom, uploadsAtom } from '../state';
 import type { Changes, DB, Notice, RawCollections, SaveResult, SessionInfo } from '../types';
 import { api, ApiError, byteLength, setUser } from './api';
 import * as copy from './cache';
@@ -159,7 +159,8 @@ async function pull(): Promise<void> {
       if (db) return;
       // First run: store the welcome data. Fixed ids keep a second tab from duplicating it.
       // Loading it afterwards keeps any records that were stored before the settings existed.
-      await answer(api.batch(everything(buildSeed(todayKey(), sessionAtom.get()?.user))));
+      const session = sessionAtom.get();
+      await answer(api.batch(everything(buildSeed(todayKey(), session?.accounts ? session.user : null))));
       return pull();
     }
     dbAtom.set(withWaiting(fresh));
@@ -320,8 +321,9 @@ export function signedOut() {
   userId = '';
   setUser(null);
   openTaskAtom.set(null);
+  uploadsAtom.set([]);
   dbAtom.set(null);
-  sessionAtom.set({ accounts: true, setup: null, configError: null, user: null });
+  sessionAtom.set({ accounts: true, setup: null, configError: null, maxFileBytes: null, user: null });
 }
 
 /** Erases everything this browser keeps, when you sign out yourself. */

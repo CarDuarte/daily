@@ -229,11 +229,13 @@ describe('a new day', () => {
 
 describe('what a change brings along', () => {
   it('creates the next occurrence of a repeating task', () => {
-    const db = setup([], [{ dueDate: '2026-08-31', startDate: '2026-08-29', repeat: { every: 1, unit: 'month', day: 31 }, subtasks: [{ id: 's', title: 'S', done: true }] }]);
+    const files = [{ id: 'f', name: 'August.pdf', size: 1, by: null, addedAt: NOW }];
+    const db = setup([], [{ dueDate: '2026-08-31', startDate: '2026-08-29', files, repeat: { every: 1, unit: 'month', day: 31 }, subtasks: [{ id: 's', title: 'S', done: true }] }]);
     const { changes, next } = withEffects(db, edit(db, { statusId: 'done', completedAt: NOW }), context());
     const after = applyChanges(db, changes);
     expect(next).toHaveLength(1);
-    expect(after.tasks[0]).toMatchObject({ statusId: 'done', repeat: null });
+    expect(after.tasks[0]).toMatchObject({ statusId: 'done', repeat: null, files });
+    expect(after.tasks[1].files).toEqual([]); // They stay with the one that was done.
     expect(after.tasks[1]).toMatchObject({ statusId: 'todo', dueDate: '2026-11-30', startDate: '2026-11-28', subtasks: [{ done: false }], repeat: { day: 31 } });
   });
 

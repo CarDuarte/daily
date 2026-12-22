@@ -57,7 +57,7 @@ import {
   useLocalState,
 } from '../components/ui';
 import { fillOf, toneOf } from '../lib/colors';
-import { PrivateMark } from '../components/Accounts';
+import { SharedMark } from '../components/Accounts';
 import { formatDate, formatRelative, todayKey } from '../lib/dates';
 import { comparator, isFiltering, matcher, readFilter, readSort, setParam, type SortKey } from '../lib/filter';
 import {
@@ -170,7 +170,7 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
         <h1 className="board-title">
           <InlineText value={project.name} onSave={(name) => updateProject(project.id, { name })} label="project name" />
         </h1>
-        <PrivateMark project={project} />
+        <SharedMark project={project} />
         <button
           type="button"
           className={`icon-btn star${project.favorite ? ' on' : ''}`}

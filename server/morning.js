@@ -4,7 +4,7 @@
  * several people share is only handled once, whoever comes first. Trouble with one person's data
  * doesn't keep the others from getting theirs.
  */
-export async function runMorning({ storage, push, rules, now = new Date() }) {
+export async function runMorning({ storage, push, files, rules, now = new Date() }) {
   const people = (await storage.accounts.list()).filter((account) => account.password && !account.disabled);
   const notified = new Set();
   let changed = 0;
@@ -25,10 +25,13 @@ export async function runMorning({ storage, push, rules, now = new Date() }) {
     }
   }
   if (push) await push.wake([...notified]);
-  try {
-    await storage.tidy();
-  } catch (err) {
-    console.error('Tidying up failed; the next daily job tries again:', err);
+  // Last, and each by itself: these can wait for the next daily job, the rest can't.
+  for (const tidy of [() => files?.tidy(), () => storage.tidy()]) {
+    try {
+      await tidy();
+    } catch (err) {
+      console.error('Tidying up failed; the next daily job tries again:', err);
+    }
   }
   return { people: people.length, changed, notified: notified.size, failed };
 }

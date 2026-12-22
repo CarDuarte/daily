@@ -1,0 +1,58 @@
+/* ========================================================================== Files on a task */
+
+.files {
+  display: grid;
+  /* A long name is cut off, instead of pushing the buttons out of view. */
+  grid-template-columns: minmax(0, 1fr);
+  margin: -4px -8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.file > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.file:hover {
+  background: var(--surface-2);
+}
+
+.file-name {
+  display: block;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+a.file-name:hover {
+  text-decoration: underline;
+}
+
+.file .meter {
+  margin-top: 7px;
+}
+
+/* A part of a file can take a while, so the bar shows that something is happening. */
+.sending .meter-fill {
+  min-width: 10%;
+  animation: sending 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes sending {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.drawer.dropping {
+  outline: 3px dashed var(--accent);
+  outline-offset: -8px;
+}

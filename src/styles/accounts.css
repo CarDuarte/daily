@@ -1,6 +1,6 @@
 /* ========================================================================== Accounts, access, tags, backups */
 
-.private-mark {
+.shared-mark {
   display: inline-flex;
   flex: none;
   color: var(--ink-3);

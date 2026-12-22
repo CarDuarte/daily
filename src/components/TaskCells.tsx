@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ListChecks, Maximize2, Repeat, StickyNote, Sun } from 'lucide-react';
+import { ListChecks, Maximize2, Paperclip, Repeat, StickyNote, Sun } from 'lucide-react';
 import { openTask, setTaskDone, updateTask } from '../actions';
 import { fillOf, toneOf } from '../lib/colors';
 import { formatRelative, todayKey } from '../lib/dates';
@@ -168,6 +168,12 @@ export function TaskBadges({ task }: { task: Task }) {
       {task.notes.trim() && (
         <span className="badge badge-notes" title="Has notes">
           <StickyNote size={13} aria-label="Has notes" />
+        </span>
+      )}
+      {task.files.length > 0 && (
+        <span className="badge" title={task.files.map((f) => f.name).join('\n')}>
+          <Paperclip size={13} aria-label="Files" />
+          {task.files.length}
         </span>
       )}
       {task.repeat && (

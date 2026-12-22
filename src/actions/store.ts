@@ -7,8 +7,9 @@ import { formatRelativeInline, todayKey } from '../lib/dates';
 import { type Effects, withEffects } from '../lib/effects';
 import { newId } from '../lib/ids';
 import { newDay } from '../lib/morning';
+import { ownStart } from '../lib/start';
 import { combine, recordOf, sameValue, toStore } from '../lib/wire';
-import { atom, dbAtom, sessionAtom, syncAtom } from '../state';
+import { accountsAtom, atom, dbAtom, sessionAtom, syncAtom } from '../state';
 import { lastRefresh, save } from '../sync/sync';
 import type { Changes, DB, RawRecord, WireCollection, WireRecord } from '../types';
 import { toast } from './feedback';
@@ -163,7 +164,23 @@ export function toastUndo(message: string, step: Step | null) {
   toast(message, 'info', step ? { label: 'Undo', run: () => undoStep(step) } : undefined);
 }
 
-// ---------- a new day
+// ---------- starting out, and a new day
+
+/** What is on screen is what the server has, as of today. */
+const upToDate = () => syncAtom.get().state === 'saved' && new Date(lastRefresh()).toDateString() === new Date().toDateString();
+
+/** Gives everyone an Inbox that only they can see. That happens once: one you delete doesn't come back. */
+export function settleIn() {
+  const current = dbAtom.get();
+  const session = sessionAtom.get();
+  const accounts = accountsAtom.get(); // Arrives a moment after the data.
+  if (!current || current.settings.inboxProject || !session?.accounts || !session.user || !accounts.length || !upToDate()) return;
+  const { id } = session.user;
+  const alone = !accounts.some((a) => a.id !== id && !a.waiting);
+  const changes = ownStart(current, session.user, alone, todayKey());
+  save(toStore(current, changes));
+  if (current.projects.some((p) => !p.members && changes.put.some((x) => x.c === 'projects' && x.d.id === p.id))) toast('Only you can see your Inbox now.');
+}
 
 let startedDay = '';
 
@@ -171,13 +188,15 @@ let startedDay = '';
 export function startDay() {
   const today = todayKey();
   const current = dbAtom.get();
-  if (!current || startedDay === today || syncAtom.get().state !== 'saved' || new Date(lastRefresh()).toDateString() !== new Date().toDateString()) return;
+  if (!current || startedDay === today || !upToDate()) return;
   startedDay = today;
   const changes = newDay(current, context());
   if (changes) save(toStore(current, changes));
 }
 
 export function watchDays() {
+  syncAtom.subscribe(settleIn);
+  accountsAtom.subscribe(settleIn);
   syncAtom.subscribe(startDay);
   setInterval(startDay, 60_000);
 }

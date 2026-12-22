@@ -22,6 +22,7 @@ import { describeRepeat, repeatFrom } from '../lib/repeat';
 import { hrefOf } from '../router';
 import { openTaskAtom, sessionAtom, useAtom, useDb } from '../state';
 import type { Repeat, Subtask, Task } from '../types';
+import { FilesSection, useFileDrop } from './Files';
 import { TagSuggestions } from './Selection';
 import { dueTone } from './TaskCells';
 import {
@@ -88,10 +89,12 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const priorityPicker = useAnchor();
   const ownerPicker = useAnchor();
   const menu = useAnchor();
+  const { dropping, target } = useFileDrop(task.id);
 
   return (
     <aside
-      className="drawer"
+      className={`drawer${dropping ? ' dropping' : ''}`}
+      {...target}
       role="dialog"
       aria-modal="true"
       aria-label={`Task details: ${task.title}`}
@@ -275,6 +278,8 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
           ))}
         </section>
 
+        <FilesSection task={task} project={project} />
+
         <section className="drawer-section">
           <h3>
             Subtasks{' '}
@@ -325,7 +330,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
               <select
                 className="select"
                 value={task.projectId}
-                onChange={(e) => moveTaskToProject(task.id, e.target.value)}
+                onChange={(e) => void moveTaskToProject(task.id, e.target.value)}
                 aria-label="Project"
               >
                 {projects.map((p) => (

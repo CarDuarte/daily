@@ -5,8 +5,9 @@ import { capture, type Captured } from '../lib/capture';
 import { todayKey } from '../lib/dates';
 import { byOrder } from '../lib/logic';
 import { repeatFrom } from '../lib/repeat';
-import { quickAddAtom, useAtom, useDb } from '../state';
-import type { Task } from '../types';
+import { quickProject } from '../lib/start';
+import { quickAddAtom, sessionAtom, useAtom, useDb } from '../state';
+import type { Project, Task } from '../types';
 import { Modal, useLocalState } from './ui';
 
 export function QuickAddHost() {
@@ -61,14 +62,26 @@ export function CapturedTokens({ captured, onKeep }: { captured: Captured; onKee
   );
 }
 
+/** The project for a quick task: the one chosen here, or what quickProject() suggests. */
+export function useQuickProject(open: Project[], initial: string | null = null): [string, (id: string) => void] {
+  const db = useDb();
+  const accounts = useAtom(sessionAtom)?.accounts ?? false;
+  const [lastUsed, setLastUsed] = useLocalState<string | null>('daily.quickadd.project', null);
+  const [chosen, setChosen] = useState(initial);
+  const choose = (id: string) => {
+    setChosen(id);
+    setLastUsed(id);
+  };
+  return [open.some((p) => p.id === chosen) ? chosen! : quickProject(db, open, lastUsed, accounts) ?? '', choose];
+}
+
 function QuickAddDialog({ defaults, onClose }: { defaults: Partial<Task>; onClose: () => void }) {
   const db = useDb();
   const { text, captured, setText, keepAsText, reset } = useCapture(defaults.title);
-  const [savedProject, setSavedProject] = useLocalState('daily.quickadd.project', 'seed-inbox');
-  const [chosen, setChosen] = useState(defaults.projectId ?? null);
   const [plan, setPlan] = useState(Boolean(defaults.plannedFor));
   const projects = db.projects.filter((p) => p.status === 'active' || p.status === 'on_hold').sort(byOrder);
-  const projectId = [captured.projectId, chosen, savedProject].find((id) => projects.some((p) => p.id === id)) ?? projects[0]?.id ?? '';
+  const [suggested, choose] = useQuickProject(projects, defaults.projectId);
+  const projectId = projects.some((p) => p.id === captured.projectId) ? captured.projectId! : suggested;
   const ready = captured.title !== '' && projectId !== '';
 
   const add = (another: boolean) => {
@@ -138,8 +151,7 @@ function QuickAddDialog({ defaults, onClose }: { defaults: Partial<Task>; onClos
               className="select"
               value={projectId}
               onChange={(e) => {
-                setChosen(e.target.value);
-                setSavedProject(e.target.value);
+                choose(e.target.value);
                 const typed = captured.tokens.find((t) => t.kind === 'project');
                 if (typed) keepAsText(typed.text);
               }}

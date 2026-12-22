@@ -57,7 +57,20 @@ export interface SyncStatus {
   problem: string | null;
 }
 
+/** A file on its way to a task. */
+export interface Upload {
+  id: string;
+  taskId: string;
+  name: string;
+  size: number;
+  /** Bytes the server has. */
+  sent: number;
+  /** Why it stopped, in words. */
+  problem: string | null;
+}
+
 export const dbAtom = atom<DB | null>(null);
+export const uploadsAtom = atom<Upload[]>([]);
 export const syncAtom = atom<SyncStatus>({ state: 'saved', waiting: 0, problem: null });
 export const sessionAtom = atom<SessionInfo | null>(null);
 export const storageAtom = atom<StorageInfo | null>(null);

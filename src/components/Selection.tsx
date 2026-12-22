@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, Check, ChevronDown, FolderInput, Sun, Tag, Trash2, X } from 'lucide-react';
-import { deleteTasks, moveTasks, select, stopSelecting, updateTasks } from '../actions';
+import { deleteTasks, mayReach, moveTasks, select, stopSelecting, updateTasks } from '../actions';
 import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { byOrder } from '../lib/logic';
 import { selectingAtom, selectionAtom, useAtom, useDb } from '../state';
@@ -257,9 +257,9 @@ function BulkMove({ ids }: { ids: string[] }) {
                     key={g.id}
                     type="button"
                     className="menu-item"
-                    onClick={() => {
-                      moveTasks(ids, g.id);
+                    onClick={async () => {
                       pop.close();
+                      if (await mayReach(db.tasks.filter((t) => ids.includes(t.id)), p.members)) moveTasks(ids, g.id);
                     }}
                   >
                     {g.name}

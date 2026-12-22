@@ -18,7 +18,7 @@ function fakeStorage() {
   return store;
 }
 
-const session: SessionInfo = { accounts: true, user: { id: 'me', name: 'Me', login: 'me@example.com', role: 'admin' }, setup: null, configError: null };
+const session: SessionInfo = { accounts: true, user: { id: 'me', name: 'Me', login: 'me@example.com', role: 'admin' }, setup: null, configError: null, maxFileBytes: 25_000_000 };
 let server: { db: DB; version: number; batches: Changes[]; fail: null | (() => Error) };
 let modules: { sync: typeof import('./sync'); outbox: typeof import('./outbox'); state: typeof import('../state'); api: typeof import('./api') };
 
@@ -229,7 +229,79 @@ describe('someone else signing in on this browser', () => {
   });
 });
 
+describe('an Inbox of your own', () => {
+  const people = (...others: object[]) => modules.state.accountsAtom.set([{ id: 'me', name: 'Me', disabled: false }, ...others] as never);
+  const begin = async () => {
+    server.db = { ...server.db, settings: { ...server.db.settings, inboxProject: null } };
+    server.version += 1;
+    await modules.sync.sync('refresh');
+    return import('../actions/store');
+  };
+  const members = (db: DB, id = 'seed-inbox') => db.projects.find((p) => p.id === id)?.members;
+
+  it('is the shared one you had, as long as nobody else has signed in', async () => {
+    const { settleIn } = await begin();
+    settleIn();
+    expect(screen().settings.inboxProject).toBeNull(); // Who else there is isn't known yet.
+    people({ id: 'eva', name: 'Eva', disabled: false, waiting: true });
+    settleIn();
+    await modules.sync.sync();
+    for (const db of [server.db, screen()]) {
+      expect(db.settings.inboxProject).toBe('seed-inbox');
+      expect(members(db)).toEqual(['me']);
+    }
+    expect(messages()).toMatch(/Only you can see your Inbox now/);
+  });
+
+  it('is a new one when others work here already, and doesn’t come back once deleted', async () => {
+    const { settleIn } = await begin();
+    people({ id: 'eva', name: 'Eva', disabled: false });
+    settleIn();
+    const own = screen().settings.inboxProject!;
+    expect([members(screen()), members(screen(), own)]).toEqual([null, ['me']]);
+    const { deleteProject } = await import('../actions');
+    deleteProject(own);
+    await modules.sync.sync('refresh');
+    settleIn();
+    expect(screen().projects.some((p) => p.id === own)).toBe(false);
+  });
+
+  it('waits until this tab shows what the server has', async () => {
+    const { settleIn } = await begin();
+    people();
+    server.fail = offline;
+    await modules.sync.sync('refresh');
+    settleIn();
+    expect(screen().settings.inboxProject).toBeNull();
+  });
+});
+
 describe('importing', () => {
+  const importFile = async (db: DB) => {
+    const { importData } = await import('../actions');
+    const sent = vi.spyOn(modules.api.api, 'replaceAll').mockResolvedValue({ base: null, version: '9' });
+    const done = importData(new File([JSON.stringify({ collections: toCollections(db) })], 'daily.json'));
+    await vi.waitFor(() => expect(modules.state.confirmAtom.get()).not.toBeNull());
+    const { message, resolve } = modules.state.confirmAtom.get()!;
+    resolve(true);
+    expect(await done).toBe(true);
+    return { message, projects: sent.mock.calls[0][0].projects as unknown as { members: string[] | null }[] };
+  };
+
+  it('keeps projects from your own computer to yourself', async () => {
+    const { message, projects } = await importFile(buildSeed('2026-11-03'));
+    expect(projects.map((p) => p.members)).toEqual([['me'], ['me']]);
+    expect(message).toMatch(/Only you will see the imported projects/);
+  });
+
+  it('leaves it as it was who sees projects from a Daily with accounts', async () => {
+    const online = buildSeed('2026-11-03', session.user);
+    online.projects[1].members = null;
+    const { message, projects } = await importFile(online);
+    expect(projects.map((p) => p.members)).toEqual([['me'], null]);
+    expect(message).not.toMatch(/Only you will see/);
+  });
+
   it('waits until all edits reached the server, because they belong to the old data', async () => {
     const { restoreBackup } = await import('../actions');
     const restore = vi.spyOn(modules.api.api, 'restore').mockResolvedValue({ base: null, version: '9' });
@@ -282,6 +354,15 @@ describe('the outbox', () => {
     await modules.sync.sync();
     expect(titleOf(server.db)).toBe('No room');
   });
+});
+
+it('copies a task without its files, which stay with the original', async () => {
+  const { duplicateTask } = await import('../actions');
+  server.db = { ...server.db, tasks: server.db.tasks.map((t) => (t.id === 'seed-t1' ? { ...t, files: [{ id: 'f', name: 'Contract.pdf', size: 1, by: 'me', addedAt: '2026-11-03T10:00:00.000Z' }] } : t)) };
+  server.version += 1;
+  await modules.sync.sync('refresh');
+  expect(screen().tasks[0].files).toHaveLength(1);
+  expect(duplicateTask('seed-t1')).toMatchObject({ title: expect.stringMatching(/copy/), files: [] });
 });
 
 describe('undo', () => {

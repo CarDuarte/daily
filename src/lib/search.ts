@@ -36,7 +36,7 @@ function excerpt(task: Task, words: string[]): string | null {
   const missing = words.find((word) => !plain(task.title).includes(word))!;
   const tag = task.tags.find((t) => plain(`#${t}`).includes(missing));
   if (tag) return `#${tag}`;
-  for (const text of [task.notes, ...task.subtasks.map((s) => s.title)]) {
+  for (const text of [task.notes, ...task.files.map((f) => f.name), ...task.subtasks.map((s) => s.title)]) {
     const line = text.replace(/\s+/g, ' ');
     // Accents may take extra characters in the plain text; close enough for an excerpt.
     const at = plain(line).indexOf(missing);

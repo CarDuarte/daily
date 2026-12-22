@@ -31,6 +31,8 @@ export interface Settings {
   favorites: string[];
   /** Ids of groups folded away on boards; Group.collapsed mirrors it. */
   collapsed: string[];
+  /** Id of your own Inbox, where quick tasks go; null until you have one. */
+  inboxProject: string | null;
   weekStartsOn: 0 | 1;
   dailyGoalMinutes: number;
 }
@@ -83,6 +85,16 @@ export interface Repeat {
   day?: number;
 }
 
+/** A file on a task. The server keeps this list; the contents only load when you open one. */
+export interface TaskFile {
+  id: ID;
+  name: string;
+  size: number;
+  /** The account that added it, or null without accounts. */
+  by: string | null;
+  addedAt: string;
+}
+
 export interface Task {
   id: ID;
   projectId: ID;
@@ -100,6 +112,7 @@ export interface Task {
   estimateHours: number | null;
   tags: string[];
   notes: string;
+  files: TaskFile[];
   subtasks: Subtask[];
   repeat: Repeat | null;
   order: number;
@@ -314,4 +327,6 @@ export interface SessionInfo {
   /** Set while there is no account yet. */
   setup: { codeNeeded: boolean } | null;
   configError: string | null;
+  /** The largest file a task can get; null when there is nowhere to keep files yet. */
+  maxFileBytes: number | null;
 }

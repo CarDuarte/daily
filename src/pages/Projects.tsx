@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
-import { Archive, Ellipsis, FolderKanban, Pencil, Plus, Star, Trash2 } from 'lucide-react';
-import { confirmDeleteProject, openEditProject, openNewProject, updateProject } from '../actions';
+import { Archive, Ellipsis, FolderKanban, Lock, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { confirmDeleteProject, makePrivate, openEditProject, openNewProject, updateProject } from '../actions';
+import { SharedMark, useWhoSees } from '../components/Accounts';
 import { EmptyState, Menu, Pill, ProgressBar, Segmented, useAnchor, useLocalState } from '../components/ui';
 import { fillOf } from '../lib/colors';
 import { formatRelativeInline, todayKey } from '../lib/dates';
@@ -93,6 +94,7 @@ function ProjectCard({ project, progress, tasks }: { project: Project; progress:
   const status = projectStatusLabel(project.status);
   const done = tasks.filter((t) => isDone(settings, t)).length;
   const late = project.dueDate !== null && project.dueDate < todayKey() && project.status !== 'completed';
+  const shared = useWhoSees(project) !== null;
   return (
     <article className="project-card" style={{ '--accent': fillOf(project.color) } as CSSProperties}>
       <div className="project-card-top">
@@ -111,6 +113,7 @@ function ProjectCard({ project, progress, tasks }: { project: Project; progress:
             </Pill>
           )}
         </div>
+        <SharedMark project={project} />
         <button
           type="button"
           className={`icon-btn sm star raised${project.favorite ? ' on' : ''}`}
@@ -128,6 +131,7 @@ function ProjectCard({ project, progress, tasks }: { project: Project; progress:
           onClose={menu.close}
           items={[
             { label: 'Edit', icon: <Pencil size={15} />, onSelect: () => openEditProject(project.id) },
+            ...(shared ? [{ label: 'Make private', icon: <Lock size={15} />, onSelect: () => makePrivate([project]) }] : []),
             project.status === 'archived'
               ? { label: 'Restore', icon: <Archive size={15} />, onSelect: () => updateProject(project.id, { status: 'active' }) }
               : { label: 'Archive', icon: <Archive size={15} />, onSelect: () => updateProject(project.id, { status: 'archived' }) },

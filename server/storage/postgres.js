@@ -53,6 +53,30 @@ const SCHEMA = [
     primary key (space, collection, id)
   )`,
   'create index if not exists daily_data_project on daily_data (project_id)',
+  // Files on tasks; files.js explains how their contents are kept. `info` is what the task lists,
+  // and `got` the size of each part that arrived. Without a `key` a file is gone for good, and
+  // only waits for its contents to be removed.
+  `create table if not exists daily_files (
+    id text primary key,
+    task_id text not null,
+    info jsonb,
+    key text,
+    size int not null,
+    parts int not null,
+    got jsonb not null default '{}',
+    ready boolean not null default false,
+    added_by text not null,
+    added_at timestamptz not null default now(),
+    removed_at timestamptz
+  )`,
+  'create index if not exists daily_files_task on daily_files (task_id)',
+  // What was sent to and read from the file storage, which allows only so much in a month.
+  `create table if not exists daily_file_use (
+    day date primary key,
+    uploads int not null default 0,
+    reads int not null default 0,
+    bytes_read bigint not null default 0
+  )`,
   `create table if not exists daily_backups (
     user_id text not null,
     id text not null,
@@ -97,6 +121,8 @@ const NEW_EPOCH_SQL = `update daily_spaces set epoch = epoch + 1 where space = '
 const MEMBERS = `case when r->>'c' = 'projects' and jsonb_typeof(r->'d'->'members') = 'array' then r->'d'->'members' end`;
 
 /** Nothing can be put into a project that is deleted, or hidden from this person. */
+const HAS_SOMEONE = `(${MEMBERS} is null or exists (select 1 from daily_accounts as a where ${MEMBERS} ? a.id))`;
+
 const MAY_ENTER = `(r->>'p' is null or (r->>'p' not in (${HIDDEN}) and (r->>'c' = 'projects' or not exists (
   select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and p.id = r->>'p' and p.data is null
 ))))`;
@@ -153,7 +179,7 @@ from answer`;
 const UPSERT_SQL = `insert into daily_data (space, collection, id, project_id, members, version, data)
 select r->>'s', r->>'c', r->'d'->>'id', r->>'p', ${MEMBERS}, s.version, r->'d'
 from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
-where ${MAY_ENTER}
+where ${MAY_ENTER} and ${HAS_SOMEONE}
 on conflict (space, collection, id) do update
 set data = excluded.data, project_id = excluded.project_id, members = excluded.members, version = excluded.version, updated_at = now()
 where daily_data.project_id is null or daily_data.project_id not in (${HIDDEN})
@@ -167,7 +193,7 @@ set data = t.data || (r->'d'), version = s.version, updated_at = now(),
   members = case when t.collection = 'projects' and r->'d' ? 'members' then ${MEMBERS} else t.members end
 from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
 where t.space = r->>'s' and t.collection = r->>'c' and t.id = r->'d'->>'id' and t.data is not null and ${visible('t')}
-  and (not (r ? 'p') or ${MAY_ENTER})
+  and (not (r ? 'p') or ${MAY_ENTER}) and ${HAS_SOMEONE}
 returning t.collection, t.id`;
 
 // Fields of settings, which are made when they don't exist yet.
@@ -203,11 +229,96 @@ where not exists (
 on conflict (space, collection, id) do nothing
 returning space`;
 
-const CLEAR_SQL = `delete from daily_data as t where t.collection <> 'inbox' and ${visible('t')}`;
+// ---------- files on tasks
+
+/** Whoever sees a task sees its files: this is what decides about file row `f`. */
+const TASK_SEEN = `exists (
+  select 1 from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = f.task_id and t.data is not null and ${visible('t')}
+)`;
+
+// One at a time, so files that are announced at the same moment can't all count on the same room.
+const LOCK_FILES_SQL = 'select pg_advisory_xact_lock(724100)';
+
+// Uploads that broke off make room when the same person starts another: five at most are on their way.
+const GIVE_UP_UPLOADS_SQL = `update daily_files set key = null, info = null
+where added_by = $1::text and not ready and key is not null and id not in (
+  select id from daily_files where added_by = $1::text and not ready and key is not null order by added_at desc, id limit 4
+)`;
+
+/** Bytes taken by files: all of those that are there or on their way, and what arrived of the rest. */
+const BYTES_TAKEN = `(select coalesce(sum(case when f.key is not null then f.size else (select coalesce(sum(value::int), 0) from jsonb_each_text(f.got)) end), 0) from daily_files as f)`;
+
+const BEGIN_FILE_SQL = `insert into daily_files (id, task_id, info, key, size, parts, added_by)
+select f.id, f.task_id, f.info, f.key, f.size, f.parts, $1::text
+from (values ($2::text, $3::text, $4::jsonb, $5::text, $6::int, $7::int)) as f (id, task_id, info, key, size, parts)
+where ${TASK_SEEN} and ($8::float8 is null or ${BYTES_TAKEN} + f.size <= $8::float8) returning id`;
+
+const FILE_PART_SQL = `update daily_files set got = got || jsonb_build_object($3::text, $4::int)
+where id = $2::text and added_by = $1::text and not ready and key is not null returning id`;
+
+// Finishing twice is fine: the answer to the first time may have been lost on the way.
+const FINISH_FILE_SQL = `update daily_files as f set ready = true
+where f.id = $2::text and f.added_by = $1::text and f.removed_at is null and f.key is not null and ${TASK_SEEN}
+  and (f.ready or (select count(*) = f.parts and sum(value::int) = f.size from jsonb_each_text(f.got)))
+returning id`;
+
+const REMOVE_FILE_SQL = `update daily_files as f set removed_at = now()
+where f.id = $2::text and f.ready and f.removed_at is null and f.key is not null and ${TASK_SEEN} returning id`;
+
+const RESTORE_FILE_SQL = `update daily_files as f set removed_at = null
+where f.id = $2::text and f.ready and f.removed_at is not null and f.key is not null and ${TASK_SEEN} returning id`;
+
+const FIND_FILE_SQL = `select f.info, f.key, f.parts from daily_files as f
+where f.id = $2::text and f.ready and f.removed_at is null and f.key is not null and ${TASK_SEEN}`;
+
+// Writes the lists of these tasks ($1) again, where they differ. $2 is when they were changed, or null.
+const LIST_FILES_SQL = `with lists as (
+  select t.id, coalesce((
+    select jsonb_agg(f.info order by f.added_at, f.id) from daily_files as f
+    where f.task_id = t.id and f.ready and f.removed_at is null and f.key is not null
+  ), '[]'::jsonb) as files
+  from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.data is not null
+    and t.id in (select value from jsonb_array_elements_text($1::jsonb))
+)
+update daily_data as t set version = s.version, updated_at = now(),
+  data = t.data || jsonb_build_object('files', l.files) || case when $2::text is null then '{}'::jsonb else jsonb_build_object('updatedAt', $2::text) end
+from lists as l, daily_spaces as s
+where s.space = '${TEAM}' and t.space = '${TEAM}' and t.collection = 'tasks' and t.id = l.id and coalesce(t.data->'files', '[]') is distinct from l.files`;
+
+// Counts what is about to be sent or read, unless that would go over what a month allows.
+const USE_FILES_SQL = `with month as (
+  select coalesce(sum(uploads), 0) as uploads, coalesce(sum(reads), 0) as reads, coalesce(sum(bytes_read), 0) as bytes_read
+  from daily_file_use where day > current_date - 31
+)
+insert into daily_file_use (day, uploads, reads, bytes_read)
+select current_date, $1::int, $2::int, $3::float8 from month
+where uploads + $1::int <= $4::float8 and reads + $2::int <= $5::float8 and bytes_read + $3::float8 <= $6::float8
+on conflict (day) do update set uploads = daily_file_use.uploads + excluded.uploads,
+  reads = daily_file_use.reads + excluded.reads, bytes_read = daily_file_use.bytes_read + excluded.bytes_read
+returning day`;
+
+// Takes the keys of all files whose day to be brought back is over, in one step: one that is
+// brought back at this moment is either still there completely, or not at all.
+const EXPIRE_FILES_SQL = `update daily_files as f set key = null, info = null where f.key is not null and (
+  f.removed_at < now() - interval '1 day'
+  or (not f.ready and f.added_at < now() - interval '1 day')
+  or not exists (
+    select 1 from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = f.task_id
+      and (t.data is not null or t.updated_at > now() - interval '1 day')
+  )
+)`;
+
+// Projects and tasks leave a trace, like when they are deleted one by one. It keeps their ids from
+// being used by someone else, who would find the files of a task they can't see.
+const CLEAR_SQL = [
+  `update daily_data as t set data = null, updated_at = now() where t.space = '${TEAM}' and t.collection in ('projects', 'tasks') and t.data is not null and ${visible('t')}`,
+  `delete from daily_data as t where t.collection not in ('inbox', 'projects', 'tasks') and ${visible('t')}`,
+];
 
 // Copies the records inside the database, so nothing has to travel to the app and back.
 const BACKUP_SQL = `with mine as (
-  select t.collection, t.data from daily_data as t where t.data is not null and t.collection <> 'inbox' and ${visible('t')}
+  select t.collection, case when t.collection = 'tasks' then t.data - 'files' else t.data end as data
+  from daily_data as t where t.data is not null and t.collection <> 'inbox' and ${visible('t')}
 )
 insert into daily_backups (user_id, id, kind, counts, data)
 select $1::text, $2::text, $3::text,
@@ -228,9 +339,16 @@ returning attempts`;
 const LEAVE_PROJECTS_SQL = `update daily_data set members = members - $1::text, data = jsonb_set(data, '{members}', members - $1::text)
 where space = '${TEAM}' and collection = 'projects' and members ? $1::text`;
 
-const DELETE_UNSEEN_SQL = `delete from daily_data where space = '${TEAM}' and project_id in (
-  select id from daily_data where space = '${TEAM}' and collection = 'projects' and members = '[]'
+/** Projects that nobody but this person ($1) could see: a list may also name accounts that are long gone. */
+const UNSEEN = `select id from daily_data where space = '${TEAM}' and collection = 'projects' and members is not null
+  and not exists (select 1 from daily_accounts as a where a.id <> $1::text and members ? a.id)`;
+
+// Without their keys the files in those projects can't be read from this moment on.
+const DELETE_UNSEEN_FILES_SQL = `update daily_files set key = null, info = null where task_id in (
+  select id from daily_data where space = '${TEAM}' and collection = 'tasks' and project_id in (${UNSEEN})
 )`;
+
+const DELETE_UNSEEN_SQL = `delete from daily_data where space = '${TEAM}' and project_id in (${UNSEEN})`;
 
 const TIDY_SQL = `with gone as (
   delete from daily_data where (data is null or collection = 'inbox') and updated_at < now() - interval '60 days' returning space, version
@@ -270,7 +388,8 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
         [LOCK_SPACES_SQL, []],
         [NEW_EPOCH_SQL, []],
         [LEAVE_PROJECTS_SQL, [userId]],
-        [DELETE_UNSEEN_SQL, []],
+        [DELETE_UNSEEN_FILES_SQL, [userId]],
+        [DELETE_UNSEEN_SQL, [userId]],
         ['delete from daily_data where space = $1::text', [userId]],
         ['delete from daily_spaces where space = $1::text', [userId]],
         ['delete from daily_backups where user_id = $1::text', [userId]],
@@ -324,6 +443,23 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
       },
     },
 
+    /** For everyone's files together; what one person does with them is in open(id).files. */
+    files: {
+      /** Counts parts that are about to be sent or read; false when a month allows no more. */
+      async use({ uploads = 0, reads = 0, bytesRead = 0 }, room) {
+        return (await query(USE_FILES_SQL, [uploads, reads, bytesRead, room.uploads, room.reads, room.bytesRead])).length > 0;
+      },
+      /** Makes all files unreadable whose time to be brought back is over. */
+      async expire() {
+        await query(EXPIRE_FILES_SQL);
+      },
+      /** Files whose contents can be removed, in the order of their ids: { id, parts }. */
+      toRemove: (after, limit) => query('select id, parts from daily_files where key is null and id > $1::text order by id limit $2::int', [after, limit]),
+      async removed(ids) {
+        await query('delete from daily_files where key is null and id in (select value from jsonb_array_elements_text($1::jsonb))', [JSON.stringify(ids)]);
+      },
+    },
+
     /** Removes old notifications and traces of deleted records. */
     async tidy() {
       await transaction([
@@ -363,17 +499,42 @@ function createStore(userId, { query, transaction, today }) {
   /** Whether a change can alter who sees something: only then other browsers may have to start over. */
   const concernsSharing = ({ c, d, patch }) => c !== 'meta' && isShared(c, d.id) && (!patch || (c === 'projects' ? 'members' : 'projectId') in d);
 
+  /** Tasks that are new or came back get the list of their files again. */
+  const listFiles = (put) => {
+    const ids = put.filter((x) => x.c === 'tasks' && !x.patch).map((x) => x.d.id);
+    return ids.length ? [[LIST_FILES_SQL, [JSON.stringify(ids), null]]] : [];
+  };
+
+  /** Changes a file and the list on its task together; null when it isn't there for this person. */
+  async function changeFile(id, sql) {
+    const [row] = await query(`select f.task_id from daily_files as f where f.id = $2::text and ${TASK_SEEN}`, [userId, id]);
+    if (!row) return null;
+    const [, changed, , [after]] = await transaction([
+      [BUMP_SQL, [userId, JSON.stringify([TEAM])]],
+      [sql, [userId, id]],
+      [LIST_FILES_SQL, [JSON.stringify([row.task_id]), new Date().toISOString()]],
+      [VERSIONS_SQL, [userId]],
+    ]);
+    return changed.length ? { base: token({ ...after, team: String(Number(after.team) - 1) }), version: token(after) } : null;
+  }
+
   async function replace(collections, kind) {
+    // A project that is private now stays that way, deleted or not. Otherwise going back to a day
+    // when it was open to everyone would show them what was added since, files included.
+    const now = await query(`select t.id, t.members from daily_data as t where t.collection = 'projects' and t.members is not null and ${visible('t')}`, [userId]);
+    const members = new Map(now.map((p) => [p.id, p.members]));
+    const project = (d) => withMembersOf(members.has(d.id) ? { ...d, members: members.get(d.id) } : d, userId);
     const put = Object.entries(collections)
       .filter(([c]) => c !== 'inbox')
-      .flatMap(([c, list]) => list.map((d) => ({ c, d: c === 'projects' ? withMembersOf(d, userId) : d })));
+      .flatMap(([c, list]) => list.map((d) => ({ c, d: c === 'projects' ? project(d) : d })));
     const [safetyCopy] = backupStatements(kind);
     const results = await transaction([
       [BUMP_SQL, [userId, JSON.stringify([TEAM, userId].sort())]],
       [NEW_EPOCH_SQL, []],
       safetyCopy,
-      [CLEAR_SQL, [userId]],
+      ...CLEAR_SQL.map((sql) => [sql, [userId]]),
       ...putStatements(put),
+      ...listFiles(put),
       [VERSIONS_SQL, [userId]],
     ]);
     return { base: null, version: token(results.at(-1)[0]) };
@@ -425,6 +586,7 @@ function createStore(userId, { query, transaction, today }) {
       const firstPut = statements.length;
       for (const statement of putStatements(put)) add(statement);
       const afterPuts = statements.length;
+      for (const statement of listFiles(put)) add(statement);
       if (notify.length) add([NOTIFY_SQL, [userId, JSON.stringify(notify)]], 'notify');
       add([VERSIONS_SQL, [userId]], 'versions');
 
@@ -440,6 +602,42 @@ function createStore(userId, { query, transaction, today }) {
         refused: put.filter(({ c, d }) => !stored.has(`${c}/${d.id}`)).map(({ c, d }) => ({ c, id: d.id })),
         notified: named.notify === undefined ? [] : [...new Set(results[named.notify].map((r) => r.space))],
       };
+    },
+
+    /** Files on the tasks this person can see. */
+    files: {
+      /** Whether this person sees a task. */
+      async mayAdd(taskId) {
+        const seen = `select 1 from (values ($2::text)) as f (task_id) where ${TASK_SEEN}`;
+        return (await query(seen, [userId, taskId])).length > 0;
+      },
+      /** Starts one; false when all files together would take more than `maxBytes`. */
+      async begin({ id, taskId, info, key, size, parts, maxBytes = null }) {
+        const [, , started] = await transaction([
+          [LOCK_FILES_SQL, []],
+          [GIVE_UP_UPLOADS_SQL, [userId]],
+          [BEGIN_FILE_SQL, [userId, id, taskId, JSON.stringify(info), key, size, parts, maxBytes]],
+        ]);
+        return started.length > 0;
+      },
+      /** One this person started: { size, parts, key }. */
+      async underway(id) {
+        const [row] = await query('select size, parts, key from daily_files where id = $2::text and added_by = $1::text and not ready and key is not null', [userId, id]);
+        return row ?? null;
+      },
+      /** False when the file was given up in the meantime. */
+      async received(id, index, bytes) {
+        return (await query(FILE_PART_SQL, [userId, id, String(index), bytes])).length > 0;
+      },
+      /** Puts it on its task once all parts are there. This and the next two answer with { base, version }, or null. */
+      finish: (id) => changeFile(id, FINISH_FILE_SQL),
+      remove: (id) => changeFile(id, REMOVE_FILE_SQL),
+      restore: (id) => changeFile(id, RESTORE_FILE_SQL),
+      /** { info, key, parts }, or null when it isn't there for this person. */
+      async find(id) {
+        const [row] = await query(FIND_FILE_SQL, [userId, id]);
+        return row ?? null;
+      },
     },
 
     replace: (collections) => replace(collections, 'before-import'),

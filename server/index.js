@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApp } from './app.js';
+import { blobsFromEnv, folderBlobs, memoryBlobs } from './blobs.js';
 import { createDemoStorage, createTeamDemoStorage } from './demo.js';
 import { createStorageFromEnv } from './storage/index.js';
 
@@ -26,11 +27,10 @@ const host = process.env.HOST || '127.0.0.1';
 const loopbackOnly = ['127.0.0.1', 'localhost', '::1'].includes(host);
 const url = `http://localhost:${port}`;
 
-const storage = team
-  ? await createTeamDemoStorage()
-  : demo
-    ? await createDemoStorage(path.join(os.tmpdir(), `daily-demo-${port}`))
-    : createStorageFromEnv({ dataDir: process.env.DAILY_DATA_DIR || path.join(root, 'data') });
+const dataDir = demo ? path.join(os.tmpdir(), `daily-demo-${port}`) : process.env.DAILY_DATA_DIR || path.join(root, 'data');
+const storage = team ? await createTeamDemoStorage() : demo ? await createDemoStorage(dataDir) : createStorageFromEnv({ dataDir });
+// The contents of files go next to the data, unless a Blob store is set as on Vercel.
+const blobs = team ? memoryBlobs() : (!demo && blobsFromEnv()) || folderBlobs(dataDir);
 
 if (!loopbackOnly && !storage.accounts) {
   console.error(`HOST=${host} would open your data to the whole network without a password.`);
@@ -43,15 +43,22 @@ let vite = null;
 const app = express();
 app.disable('x-powered-by');
 if (loopbackOnly) app.use(localhostOnly);
-app.use(
-  createApp({
-    storage,
-    setupCode: process.env.SETUP_CODE,
-    cronSecret: process.env.CRON_SECRET,
-    contact: 'https://vercel.com',
-    loadRules: () => (vite ? vite.ssrLoadModule('/src/lib/morning.ts') : import('./generated/morning.js')),
-  }),
-);
+const daily = createApp({
+  storage,
+  blobs,
+  setupCode: process.env.SETUP_CODE,
+  cronSecret: process.env.CRON_SECRET,
+  contact: 'https://vercel.com',
+  loadRules: () => (vite ? vite.ssrLoadModule('/src/lib/morning.ts') : import('./generated/morning.js')),
+});
+app.use(daily);
+
+// On Vercel the daily job erases deleted files. Here that happens at the start, and every day it stays on.
+const eraseDeletedFiles = () => daily.locals.tidyFiles().catch((err) => console.error('Deleted files could not be erased yet:', err));
+if (!storage.accounts || demo) {
+  void eraseDeletedFiles();
+  setInterval(eraseDeletedFiles, 24 * 60 * 60 * 1000).unref();
+}
 
 const server = http.createServer(app);
 
@@ -87,9 +94,9 @@ server.listen(port, host, () => {
 
 // Sends the same headers Vercel would (security policy, asset caching), read from vercel.json.
 function vercelHeaders(configFile) {
-  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // The addresses in there are simple enough to be used as regular expressions.
   const rules = (JSON.parse(fs.readFileSync(configFile, 'utf8')).headers ?? []).map((rule) => ({
-    pattern: new RegExp(`^${rule.source.split('(.*)').map(escape).join('.*')}$`),
+    pattern: new RegExp(`^${rule.source}$`),
     headers: rule.headers,
   }));
   return (req, res, next) => {

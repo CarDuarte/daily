@@ -14,7 +14,7 @@ import {
   updateTask,
   updateTasks,
 } from '../actions';
-import { CapturedTokens, fieldsOf, useCapture } from '../components/QuickAdd';
+import { CapturedTokens, fieldsOf, useCapture, useQuickProject } from '../components/QuickAdd';
 import { BarList } from '../components/Charts';
 import { RoutinesDialog } from '../components/Dialogs';
 import { ProjectChip, TaskLine } from '../components/TaskCells';
@@ -277,10 +277,9 @@ function TaskGroup({
 function QuickAdd({ date }: { date: string }) {
   const db = useDb();
   const { text, captured, setText, keepAsText, reset } = useCapture();
-  const [savedProject, setSavedProject] = useLocalState('daily.quickadd.project', 'seed-inbox');
   const pick = useAnchor();
   const projects = db.projects.filter((p) => p.status === 'active' || p.status === 'on_hold').sort(byOrder);
-  const projectId = projects.some((p) => p.id === savedProject) ? savedProject : projects[0]?.id ?? '';
+  const [projectId, chooseProject] = useQuickProject(projects);
 
   const add = () => {
     if (!captured.title) return;
@@ -304,7 +303,7 @@ function QuickAdd({ date }: { date: string }) {
       >
         <Plus size={16} aria-hidden="true" />
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a task for this day" aria-label="New task for this day" />
-        <select className="select sm" value={projectId} onChange={(e) => setSavedProject(e.target.value)} aria-label="Project for the new task">
+        <select className="select sm" value={projectId} onChange={(e) => chooseProject(e.target.value)} aria-label="Project for the new task">
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.icon} {p.name}

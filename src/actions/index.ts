@@ -1,6 +1,7 @@
 export * from './data';
 export * from './day';
 export * from './feedback';
+export * from './files';
 export * from './projects';
 export * from './session';
 export * from './settings';

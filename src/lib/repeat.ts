@@ -36,6 +36,7 @@ export function nextOccurrence(task: Task, settings: Settings, today: string, id
     startDate: start ? toKey(start) : null,
     dueDate,
     plannedFor: null,
+    files: [], // They belong to the one that was done.
     subtasks: task.subtasks.map((s) => ({ ...s, done: false })),
     createdAt: now,
     updatedAt: now,

@@ -2,7 +2,7 @@
 // whatever one browser stores, all others show: a value that is missing or has another form than
 // expected gets its default here, instead of breaking everyone's screen.
 
-import type { Action, Automation, Condition, EntityCollection, EntityMap, Label, RawRecord, Repeat, SavedView, Settings, Subtask, Task, Trigger } from '../types';
+import type { Action, Automation, Condition, EntityCollection, EntityMap, Label, RawRecord, Repeat, SavedView, Settings, Subtask, Task, TaskFile, Trigger } from '../types';
 import { isDateKey } from './dates';
 import {
   activityDefaults,
@@ -72,6 +72,7 @@ export function readPrefs(raw: Record<string, unknown>): Prefs {
       .map(({ id, name, query }) => ({ id, name, query })),
     favorites: texts(raw.favorites),
     collapsed: texts(raw.collapsed),
+    inboxProject: isText(raw.inboxProject) ? raw.inboxProject : null,
     weekStartsOn: raw.weekStartsOn === 0 ? 0 : 1,
     dailyGoalMinutes:
       typeof raw.dailyGoalMinutes === 'number' && raw.dailyGoalMinutes >= 0 ? raw.dailyGoalMinutes : defaultSettings().dailyGoalMinutes,
@@ -90,6 +91,13 @@ function readRepeat(value: unknown): Repeat | null {
 
 const readSubtasks = (value: unknown): Subtask[] =>
   list<Partial<Subtask>>(value).flatMap((s) => (isObject(s) && isText(s.id) && isText(s.title) ? [{ ...s, id: s.id, title: s.title, done: s.done === true }] : []));
+
+const readFiles = (value: unknown): TaskFile[] =>
+  list<Partial<TaskFile>>(value).flatMap((f) =>
+    isObject(f) && isText(f.id) && isText(f.name)
+      ? [{ id: f.id, name: f.name, size: Number(f.size) || 0, by: isText(f.by) ? f.by : null, addedAt: Number.isNaN(Date.parse(String(f.addedAt))) ? LONG_AGO : String(f.addedAt) }]
+      : [],
+  );
 
 type Part = Record<string, unknown>;
 
@@ -144,7 +152,7 @@ export const READERS: { [C in EntityCollection]: (record: RawRecord, settings: S
     }) as unknown as EntityMap['projects'],
   groups: (r) => fill(groupDefaults(), r) as unknown as EntityMap['groups'],
   tasks: (r, settings) =>
-    ({ ...fill(taskDefaults(settings), r), tags: texts(r.tags), subtasks: readSubtasks(r.subtasks), repeat: readRepeat(r.repeat) }) as unknown as Task,
+    ({ ...fill(taskDefaults(settings), r), tags: texts(r.tags), files: readFiles(r.files), subtasks: readSubtasks(r.subtasks), repeat: readRepeat(r.repeat) }) as unknown as Task,
   automations: readAutomation,
   activities: (r) => fill(activityDefaults(), r) as unknown as EntityMap['activities'],
   routines: (r) => fill(routineDefaults(), r) as unknown as EntityMap['routines'],
