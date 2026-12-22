@@ -1,6 +1,6 @@
 # Vercel never builds from Git (vercel.json turns that off): this workflow runs the tests, builds
 # on the runner and uploads the prebuilt output. Pushes to main go to production, pull requests
-# from this repository to a preview. Setup and secrets: README, "Deploy to Vercel".
+# from this repository to a preview. Setup and secrets: README, "Publish it on Vercel".
 name: Deploy to Vercel
 
 on:
