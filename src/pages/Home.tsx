@@ -1,6 +1,7 @@
-import { FolderKanban, Plus, Sun, TriangleAlert } from 'lucide-react';
+import { ArrowRight, CircleCheck, FolderKanban, Plus, Sun, TriangleAlert } from 'lucide-react';
 import { openNewProject } from '../actions';
 import { BarList, ChartCard, ColumnChart, deltaOf, StackedBar, StatTile, type BarItem } from '../components/Charts';
+import { WhoAreYou } from '../components/Accounts';
 import { TaskLine } from '../components/TaskCells';
 import { Dot, EmptyState, ProgressBar } from '../components/ui';
 import {
@@ -16,14 +17,16 @@ import {
   startOfWeek,
   todayKey,
 } from '../lib/dates';
+import { finishedPerWeek, needsAttention } from '../lib/insights';
 import { byOrder, isDone, priorityRank, projectProgress, routineAppliesOn, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
-import { useDb } from '../state';
+import { useDb, useMe } from '../state';
 
 const MAX_PROJECT_BARS = 8;
 
 export function HomePage() {
   const db = useDb();
+  const me = useMe();
   const { settings } = db;
   const today = todayKey();
   const weekStart = startOfWeek(today, settings.weekStartsOn);
@@ -60,6 +63,17 @@ export function HomePage() {
     label: String(fromKey(d).getDate()),
     detail: formatDate(d, true),
     value: (minutesByDay.get(d) ?? 0) / 60,
+  }));
+
+  // The time log only takes up room here for people who use it.
+  const logsTime = db.activities.some((a) => a.date >= addDays(today, -60));
+  const attention = needsAttention(db, today);
+  const weeks = finishedPerWeek(db, today);
+  const weekColumns = weeks.map(({ start, count }, i) => ({
+    key: start,
+    label: i % 2 === (weeks.length - 1) % 2 ? formatDate(start) : '',
+    detail: start === weekStart ? 'This week so far' : `Week of ${formatDate(start)}`,
+    value: count,
   }));
 
   const statusSegments = settings.statuses
@@ -116,7 +130,7 @@ export function HomePage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>{greeting()}</h1>
+          <h1>{me.name ? `${greeting()}, ${me.name.split(' ')[0]}` : greeting()}</h1>
           <p className="page-sub">{formatLongDate(today)}</p>
         </div>
         <div className="page-actions">
@@ -129,6 +143,8 @@ export function HomePage() {
         </div>
       </header>
 
+      <WhoAreYou />
+
       <div className="stat-row">
         <StatTile label="Active projects" value={String(activeProjects.length)} />
         <StatTile label="Open tasks" value={String(open.length)} />
@@ -137,7 +153,7 @@ export function HomePage() {
           value={String(overdue.length)}
           note={
             overdue.length ? (
-              <a href="#/work" className="tone-overdue">
+              <a href="#/work?due=overdue" className="tone-overdue">
                 <TriangleAlert size={13} aria-hidden="true" /> Review in My work
               </a>
             ) : (
@@ -146,11 +162,13 @@ export function HomePage() {
           }
         />
         <StatTile label="Done this week" value={String(doneThisWeek)} delta={deltaOf(doneThisWeek, doneLastWeek, String, 'last week')} />
-        <StatTile
-          label="Time logged this week"
-          value={formatMinutes(minutesThisWeek)}
-          delta={deltaOf(minutesThisWeek, minutesLastWeek, formatMinutes, 'last week')}
-        />
+        {logsTime && (
+          <StatTile
+            label="Time logged this week"
+            value={formatMinutes(minutesThisWeek)}
+            delta={deltaOf(minutesThisWeek, minutesLastWeek, formatMinutes, 'last week')}
+          />
+        )}
       </div>
 
       <div className="dash-grid">
@@ -253,20 +271,56 @@ export function HomePage() {
           )}
         </section>
 
+        <section className="card span-2">
+          <header className="card-head">
+            <div>
+              <h2>Needs attention</h2>
+              <p className="card-sub">In all projects you can see</p>
+            </div>
+          </header>
+          {attention.length ? (
+            <ul className="attention">
+              {attention.map((a) => (
+                <li key={a.key}>
+                  <a href={hrefOf({ page: 'work' }, a.query)}>
+                    <TriangleAlert size={15} aria-hidden="true" />
+                    <span className="grow">{a.text}</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small all-good">
+              <CircleCheck size={15} aria-hidden="true" /> Nothing is overdue, stuck or forgotten.
+            </p>
+          )}
+        </section>
+
         <ChartCard
-          className="span-2"
-          title="Time logged"
-          subtitle="Last 14 days, in hours"
-          table={{ columns: ['Day', 'Time logged'], rows: columns.map((c) => [c.detail, formatMinutes(c.value * 60)]) }}
+          title="Finished tasks"
+          subtitle="Per week, last 12 weeks"
+          table={{ columns: ['Week of', 'Finished'], rows: weeks.map((w) => [formatDate(w.start), w.count]) }}
         >
-          <ColumnChart
-            data={columns}
-            formatTick={(h) => `${h}h`}
-            formatValue={(h) => formatMinutes(h * 60)}
-            highlightKey={today}
-            ariaLabel="Hours logged per day over the last 14 days"
-          />
+          <ColumnChart data={weekColumns} formatTick={String} formatValue={(n) => `${n} ${n === 1 ? 'task' : 'tasks'}`} highlightKey={weekStart} ariaLabel="Tasks finished per week over the last 12 weeks" />
         </ChartCard>
+
+        {logsTime && (
+          <ChartCard
+            className="span-2"
+            title="Time logged"
+            subtitle="Last 14 days, in hours"
+            table={{ columns: ['Day', 'Time logged'], rows: columns.map((c) => [c.detail, formatMinutes(c.value * 60)]) }}
+          >
+            <ColumnChart
+              data={columns}
+              formatTick={(h) => `${h}h`}
+              formatValue={(h) => formatMinutes(h * 60)}
+              highlightKey={today}
+              ariaLabel="Hours logged per day over the last 14 days"
+            />
+          </ChartCard>
+        )}
 
         <ChartCard
           title="Open tasks by status"
@@ -297,13 +351,15 @@ export function HomePage() {
           )}
         </section>
 
-        <ChartCard
-          title="Time by project"
-          subtitle="This week"
-          table={{ columns: ['Project', 'Time'], rows: projectBars.map((b) => [b.text, formatMinutes(b.value)]) }}
-        >
-          {projectBars.length ? <BarList items={projectBars} format={formatMinutes} /> : <p className="muted small">No time logged this week yet.</p>}
-        </ChartCard>
+        {logsTime && (
+          <ChartCard
+            title="Time by project"
+            subtitle="This week"
+            table={{ columns: ['Project', 'Time'], rows: projectBars.map((b) => [b.text, formatMinutes(b.value)]) }}
+          >
+            {projectBars.length ? <BarList items={projectBars} format={formatMinutes} /> : <p className="muted small">No time logged this week yet.</p>}
+          </ChartCard>
+        )}
       </div>
     </div>
   );

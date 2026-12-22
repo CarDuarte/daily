@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -14,29 +14,32 @@ import {
   Palette,
   Pencil,
   Plus,
-  Search,
   Star,
   Sun,
   Table2,
   Trash2,
   UserRound,
+  Zap,
 } from 'lucide-react';
 import {
   confirmDeleteProject,
-  confirmDeleteTask,
   confirmDialog,
   createGroup,
   createTask,
   deleteGroup,
+  deleteTasks,
   duplicateTask,
   moveTask,
   nudgeTask,
+  openAutomations,
   openEditProject,
   openTask,
   updateGroup,
   updateProject,
   updateTask,
 } from '../actions';
+import { FilterBar, NoMatches } from '../components/FilterBar';
+import { BulkBar, Selectable, SelectAll } from '../components/Selection';
 import { DateCell, dueTone, OwnerCell, PriorityCell, ProgressCell, StatusCell, TaskBadges, TaskTitleCell } from '../components/TaskCells';
 import {
   ColorSwatches,
@@ -52,7 +55,9 @@ import {
   useLocalState,
 } from '../components/ui';
 import { fillOf } from '../lib/colors';
+import { PrivateMark } from '../components/Accounts';
 import { formatDate, formatRelative, todayKey } from '../lib/dates';
+import { comparator, isFiltering, matcher, readFilter, readSort, setParam, type SortKey } from '../lib/filter';
 import {
   averageProgress,
   byOrder,
@@ -65,6 +70,7 @@ import {
   projectStatusLabel,
   statusOf,
 } from '../lib/logic';
+import { useQuery } from '../router';
 import { useDb } from '../state';
 import type { Group, Project, Task } from '../types';
 
@@ -75,7 +81,8 @@ export function BoardPage({ projectId }: { projectId: string }) {
   const db = useDb();
   const [view, setView] = useLocalState<'table' | 'kanban'>(`daily.board.view.${projectId}`, 'table');
   const [hideDone, setHideDone] = useLocalState('daily.board.hideDone', false);
-  const [query, setQuery] = useState('');
+  const [query] = useQuery();
+  const filter = useMemo(() => readFilter(query), [query]);
   const project = db.projects.find((p) => p.id === projectId);
 
   if (!project) {
@@ -90,17 +97,20 @@ export function BoardPage({ projectId }: { projectId: string }) {
 
   const { settings } = db;
   const groups = db.groups.filter((g) => g.projectId === project.id).sort(byOrder);
-  const allTasks = db.tasks.filter((t) => t.projectId === project.id);
-  const q = query.trim().toLowerCase();
-  const tasks = allTasks
-    .filter((t) => !hideDone || !isDone(settings, t))
-    .filter((t) => !q || t.title.toLowerCase().includes(q) || t.tags.some((tag) => tag.toLowerCase().includes(q)))
-    .sort(byOrder);
-
-  const addTask = () => {
-    const task = createTask({ projectId: project.id, groupId: groups[0]?.id, title: 'New task' });
-    openTask(task.id);
-  };
+  // A task can outlive its group when someone deletes the group while another person adds to it.
+  const known = new Set(groups.map((g) => g.id));
+  const allTasks = db.tasks
+    .filter((t) => t.projectId === project.id)
+    .map((t) => (known.has(t.groupId) || !groups.length ? t : { ...t, groupId: groups[0].id }));
+  const sort = readSort(query);
+  const fits = matcher(filter, settings);
+  // Asking for a finished status shows finished tasks, whatever the switch says.
+  const showDone = !hideDone || filter.picked.status.length > 0;
+  const tasks = allTasks.filter((t) => (showDone || !isDone(settings, t)) && fits(t)).sort(byOrder);
+  if (sort) tasks.sort(comparator(sort, settings));
+  const filtering = isFiltering(filter);
+  const rules = db.automations.filter((a) => a.enabled && (a.projectId === project.id || a.projectId === null)).length;
+  const order = view === 'table' ? groups.filter((g) => !g.collapsed).flatMap((g) => tasks.filter((t) => t.groupId === g.id).map((t) => t.id)) : [];
 
   return (
     <div className="page board-page">
@@ -115,24 +125,26 @@ export function BoardPage({ projectId }: { projectId: string }) {
             { value: 'kanban', label: 'Kanban', icon: <Columns3 size={15} aria-hidden="true" /> },
           ]}
         />
-        <label className="toolbar-search">
-          <Search size={15} aria-hidden="true" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter tasks" aria-label="Filter tasks in this project" />
-        </label>
+        <FilterBar tasks={allTasks} facets={['status', 'priority', 'owner', 'tag']} projectId={project.id} />
         <label className="toggle">
           <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
           Hide done
         </label>
         <span className="spacer" />
+        <button type="button" className="btn" onClick={() => openAutomations(project.id)}>
+          <Zap size={15} aria-hidden="true" /> Automate{rules > 0 && <span className="count">{rules}</span>}
+        </button>
         <button type="button" className="btn" onClick={() => createGroup(project.id)}>
           <Plus size={15} aria-hidden="true" /> Group
         </button>
-        <button type="button" className="btn primary" onClick={addTask}>
-          <Plus size={15} aria-hidden="true" /> New task
-        </button>
       </div>
-      {view === 'table' ? (
-        <TableView projectId={project.id} groups={groups} tasks={tasks} filtered={Boolean(q) || hideDone} />
+      {filtering && !tasks.length ? (
+        <NoMatches>{hideDone && allTasks.some(fits) ? 'Only finished tasks match, and those are hidden.' : undefined}</NoMatches>
+      ) : view === 'table' ? (
+        <Selectable ids={order}>
+          <TableView projectId={project.id} groups={groups} tasks={tasks} filtered={filtering || hideDone} filtering={filtering} />
+          <BulkBar />
+        </Selectable>
       ) : (
         <KanbanView projectId={project.id} groups={groups} tasks={tasks} />
       )}
@@ -155,6 +167,7 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
         <h1 className="board-title">
           <InlineText value={project.name} onSave={(name) => updateProject(project.id, { name })} label="project name" />
         </h1>
+        <PrivateMark project={project} />
         <button
           type="button"
           className={`icon-btn star${project.favorite ? ' on' : ''}`}
@@ -212,7 +225,7 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
 
 // ---------- Table
 
-function TableView({ projectId, groups, tasks, filtered }: { projectId: string; groups: Group[]; tasks: Task[]; filtered: boolean }) {
+function TableView({ projectId, groups, tasks, filtered, filtering }: { projectId: string; groups: Group[]; tasks: Task[]; filtered: boolean; filtering: boolean }) {
   if (!groups.length) {
     return (
       <EmptyState
@@ -230,9 +243,11 @@ function TableView({ projectId, groups, tasks, filtered }: { projectId: string; 
   }
   return (
     <div className="board-scroll">
-      {groups.map((g) => (
-        <GroupSection key={g.id} group={g} tasks={tasks.filter((t) => t.groupId === g.id)} filtered={filtered} />
-      ))}
+      {groups.map((g) => {
+        const own = tasks.filter((t) => t.groupId === g.id);
+        // While filtering, groups without a match would only be in the way.
+        return filtering && !own.length ? null : <GroupSection key={g.id} group={g} tasks={own} filtered={filtered} />;
+      })}
       <button type="button" className="btn ghost add-group" onClick={() => createGroup(projectId)}>
         <Plus size={15} aria-hidden="true" /> Add group
       </button>
@@ -249,9 +264,10 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
   const total = db.tasks.filter((t) => t.groupId === group.id).length;
 
   const remove = async () => {
+    if (!total) return deleteGroup(group.id);
     const ok = await confirmDialog({
       title: `Delete “${group.name}”?`,
-      message: total ? `Its ${total} task${total === 1 ? '' : 's'} will be deleted too.` : undefined,
+      message: `Its ${total} task${total === 1 ? '' : 's'} will be deleted too.`,
       confirmLabel: 'Delete group',
       danger: true,
     });
@@ -319,13 +335,16 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
           <div className="trow thead">
             <div className="cell bar" />
             <div className="cell handle" />
-            <div className="cell">Task</div>
-            <div className="cell center">Status</div>
-            <div className="cell center">Priority</div>
-            <div className="cell center">Owner</div>
-            <div className="cell center">Progress</div>
-            <div className="cell center">Start</div>
-            <div className="cell center">Due</div>
+            <div className="cell cell-title">
+              <SelectAll ids={tasks.map((t) => t.id)} label={`Select all in ${group.name}`} />
+              <SortButton by="title">Task</SortButton>
+            </div>
+            <SortCell by="status">Status</SortCell>
+            <SortCell by="priority">Priority</SortCell>
+            <SortCell by="owner">Owner</SortCell>
+            <SortCell by="progress">Progress</SortCell>
+            <SortCell by="startDate">Start</SortCell>
+            <SortCell by="dueDate">Due</SortCell>
             <div className="cell" />
           </div>
           {tasks.map((t) => (
@@ -354,6 +373,34 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
         </div>
       )}
     </section>
+  );
+}
+
+function SortCell({ by, children }: { by: SortKey; children: string }) {
+  return (
+    <div className="cell center">
+      <SortButton by={by}>{children}</SortButton>
+    </div>
+  );
+}
+
+/** Click a column's name to sort by it, again to turn it round, and once more for your own order. */
+function SortButton({ by, children }: { by: SortKey; children: string }) {
+  const [query, setQuery] = useQuery();
+  const sort = readSort(query);
+  const active = sort?.key === by;
+  const next = !active ? by : sort.down ? null : `-${by}`;
+  return (
+    <button
+      type="button"
+      className={`sort-btn${active ? ' active' : ''}`}
+      onClick={() => setQuery(setParam(query, 'sort', next))}
+      title={next ? `Sort by ${children.toLowerCase()}` : 'Back to your own order'}
+      aria-label={`${children}${active ? `, sorted ${sort.down ? 'down' : 'up'}` : ''}`}
+    >
+      {children}
+      {active && (sort.down ? <ArrowDown size={12} aria-hidden="true" /> : <ArrowUp size={12} aria-hidden="true" />)}
+    </button>
   );
 }
 
@@ -425,7 +472,7 @@ function TaskRow({ task, group }: { task: Task; group: Group }) {
             { label: 'Move down', icon: <ArrowDown size={15} />, onSelect: () => nudgeTask(task.id, 1) },
             { label: 'Duplicate', icon: <Copy size={15} />, onSelect: () => duplicateTask(task.id) },
             'separator',
-            { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteTask(task) },
+            { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onSelect: () => deleteTasks([task.id]) },
           ]}
         />
       </div>

@@ -360,10 +360,19 @@ export function AutoSaveText({
   const pending = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const saveRef = useLatest(onSave);
+  const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!focused.current) setDraft(value);
   }, [value]);
+
+  // Grows with the text, so long notes can be read without scrolling inside a small box.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [draft]);
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -377,6 +386,7 @@ export function AutoSaveText({
 
   return (
     <textarea
+      ref={ref}
       className="autosave"
       rows={rows}
       value={draft}

@@ -1,28 +1,33 @@
 # Daily
 
-A personal tracker for your projects, tasks and daily activities, in the spirit of monday.com:
-boards with colored statuses and priorities, percentages everywhere, a Today page to plan the
-day and log time, routines, and a dashboard.
+A tracker for projects, tasks and daily activities, in the spirit of monday.com: boards with
+colored statuses and priorities, automations, percentages everywhere, and a Today page to plan
+the day. Use it alone on your computer, or online with an account for each person.
 
 ## What it does
 
-- **Projects** are boards split into groups (sections). Every task has a status, priority,
-  owner (the person responsible), progress %, start and due dates, subtasks, notes, tags and an
-  estimate. Use the **Table** view (drag rows by the handle to reorder them or move them between
-  groups) or the **Kanban** view (drag cards between statuses).
-- **Percentages**: set a task's progress with its slider, or by checking off its subtasks. Done
-  always means 100%, and reaching 100% marks the task done. A project's progress is the average
-  of its tasks, or a number you set by hand.
-- **Today**: plan the day (new tasks or existing ones), see what is overdue and due, log time
-  with the form or the timer in the top bar, check off routines, and keep notes for the day. The
-  arrows go to other days.
-- **My work**: every open task across projects, grouped by due date, project, status, priority
-  or owner.
-- **Home**: the week's numbers, project progress, time logged over 14 days, open tasks by status
-  and time per project.
-- **Settings**: rename statuses and priorities and pick their colors, the people tasks can
-  belong to, week start, daily time goal, routines, export and import, light or dark theme.
-- **Search** tasks and projects with Ctrl+K.
+- **Projects** are boards split into groups. Every task has a status, priority, owner, progress %,
+  start and due dates, subtasks, notes, tags and an estimate. Use the **Table** view (drag rows by
+  the handle) or the **Kanban** view (drag cards between statuses).
+- **Find and change many tasks at once**: filter by status, priority, owner, tag or due date, sort
+  by any column, tick tasks (Shift+click for a range) and change them together. A filter can be
+  saved as a **view** in the sidebar.
+- **Quick add** (`N`): write a task in one line, like
+  `Renew certificate friday !high #security @ana ~2h`. Also `every monday` and `/project`.
+- **Automations**: "when this happens, do that" rules per project or for all of them. For example,
+  move finished tasks to another group, notify the owner when a task gets stuck, or create a task
+  every Monday. See [below](#automations).
+- **Notifications** about tasks others give you, changes to yours, what is due, and automations;
+  on request also from the browser while Daily is closed.
+- **Repeating tasks**: finishing one creates the next, with its new due date.
+- **Today**: plan the day, with what is overdue, what was left from earlier days, and suggestions;
+  log time with the form or the timer, check off routines, and keep notes for the day.
+- **Report**: what was done in a week or month, what is in progress and what is due, by project or
+  by person, ready to paste into an email.
+- **Undo** (`Ctrl+Z`) for every change, including what an automation did because of it.
+- **Search and commands** with `Ctrl+K`, also in notes. `?` lists the keyboard shortcuts.
+- **Works offline**: changes are kept in the browser until the server has them. On a phone, add
+  Daily to the home screen to use it like an app.
 
 ## Run it on your computer
 
@@ -34,20 +39,21 @@ You need Node.js 24.
 - **Any system:** `npm install`, then `npm run dev` for development with hot reload, or
   `npm run build` followed by `npm start`.
 
-Your data is saved in `data/db.json`, with a daily copy in `data/backups/` (the last 14 days are
-kept). `data/` is in `.gitignore`, so it never goes to GitHub. Locally there is no sign-in, and
-the server only answers on this computer. Optional settings go in a `.env` file; see
-`.env.example`.
+Your data is saved in `data/db.json`, with a copy in `data/backups/` from the start of each day you
+change something (the last 14 are kept). `data/` is in `.gitignore`, so it never goes to GitHub.
+There is one user and no sign-in, and the server only answers on this computer.
 
-## Deploy to Vercel
+To look around without touching your data, run `npm run demo` (made-up projects, port 4410) or
+`npm run demo:team` (three people sharing them, port 4411; it prints how to sign in).
+
+## Publish it on Vercel
+
+Online, the data is in a Postgres database and everyone signs in with their own account.
 
 Vercel never builds from Git (`vercel.json` turns that off).
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) runs the type check and the
-tests, builds on the GitHub runner and uploads the prebuilt output. Pushes to `main` go to
-production; pull requests from this repository get a preview.
-
-On Vercel there is no disk to keep a file on, so the app stores its data in Postgres. And
-because the site is on the internet, it asks for a password.
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) runs the type check and the tests,
+builds on the GitHub runner and uploads the prebuilt output. Pushes to `main` go to production;
+pull requests from this repository get a preview.
 
 ### One-time setup
 
@@ -57,59 +63,105 @@ because the site is on the internet, it asks for a password.
    in this folder.
 3. **Database:** in the Vercel project, open Storage > Create Database > Neon (Postgres) and
    connect it to the Production and Preview environments. That sets `DATABASE_URL`; the app
-   creates its table on first use. Neon can give each preview its own database branch, which
+   creates its tables on first use. Neon can give each preview its own database branch, which
    keeps previews away from your real data.
-4. **Sign-in:** in the project's Settings > Environment Variables, add for Production and Preview:
-   - `APP_PASSWORD`: the password you will sign in with, at least 12 characters.
-   - `SESSION_SECRET`: a random string of at least 32 characters that signs the sign-in cookie.
-     Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-
-   Changing `APP_PASSWORD` later signs every device out.
+4. **Two secrets:** in the project's Settings > Environment Variables, add for Production (and
+   Preview, if you use previews):
+   - `SETUP_CODE`: any text of at least 12 characters. You type it once, to create the first
+     account, so that nobody else can do that before you.
+   - `CRON_SECRET`: a random text that lets Vercel's daily job in. Generate one with
+     `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`.
 5. **GitHub secrets:** in the repository's Settings > Secrets and variables > Actions, add:
    - `VERCEL_TOKEN`: Vercel > Account Settings > Tokens; create one with the scope Full Account.
    - `VERCEL_ORG_ID`: Team Settings > General > Team ID (starts with `team_`; personal accounts
      have one too).
    - `VERCEL_PROJECT_ID`: the project's Settings > General > Project ID (starts with `prj_`).
 6. **Deploy:** push to `main`, or run the workflow from the Actions tab. The deploy job's summary
-   shows the URL.
+   shows the URL. If a secret is wrong, the workflow says which one and how to fix it.
+7. **Start:** open the URL and create your account with the setup code. To bring your data along,
+   use Settings > Export on your computer and Settings > Import online. Then invite others under
+   Settings > Who can sign in.
 
-If a secret is wrong, the workflow says which one and how to fix it. It also warns when
-`DATABASE_URL`, `APP_PASSWORD` or `SESSION_SECRET` is missing for the environment it deploys
-to; without them the site shows a setup message instead of your data.
+### Accounts and sharing
 
-### Moving your local data to Vercel
+- **Inviting** someone gives you a link to send them. They choose their own password with it; it
+  works once and for 7 days. If someone forgets their password, make them a new link the same way.
+- **Everyone works on the same projects.** To keep one to yourself or to certain people, edit it and
+  choose "Only me and people I choose". The server enforces this, not just the screen.
+- **Personal** to each account: the time log and timer, routines, daily notes, the day's plan,
+  starred projects, saved views and notifications.
+- **Admins** can also invite and remove people, import data and restore backups.
 
-Use Settings > Export on your computer, then Settings > Import on the deployed site. Vercel
-accepts requests of up to 4.5 MB, which holds years of entries for one person.
+### What runs in the background
+
+`vercel.json` calls the daily job at 12:00 UTC, which is early morning in the Americas; change
+`schedule` there for another time. It reminds people of tasks that are due and runs date-based
+automations. Without it, or when it is late, the app does the same when someone opens it.
+
+Browser notifications carry no content: they only tell the browser to ask your server what is
+new. On an iPhone or iPad they need Daily on the home screen first.
+
+Neon's free plan includes 5 GB of traffic a month. Daily asks for what changed since the last
+time instead of loading everything, and only looks for news while someone is using the page.
+
+## Automations
+
+Open them with **Automate** on a board, or for all projects in Settings. A rule has three parts:
+
+| Part        | You can choose                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------ |
+| **When**    | the status, priority, owner or group changes; a task is created; a tag is added; all subtasks are done; a number of days before or after a due date; nothing happened for a while; every day, weekday, week or month |
+| **Only if** | the status, priority, owner, group or tag is, or is not, something (optional)              |
+| **Then**    | set the status, priority, owner or due date; move it to a group; add or remove a tag; add subtasks; notify someone; create a task |
+
+One rule can set off another, each at most once per task and change, so they can't run in circles.
+Rules about dates run once a day, and catch up on up to 14 missed days. Messages and names of new
+tasks can use `{task}`, `{project}`, `{status}`, `{owner}`, `{due}` and `{date}`.
+
+## Backups
+
+Settings > Backups lists copies from the start of each day something changed (14 days), from
+before every import or restore, and any you make yourself. Online, a backup holds what the person
+who made it can see. Export saves everything you can see as a file.
 
 ## How it is built
 
 ```
-src/              React app (TypeScript)
-  pages/          Home, Today, My work, Projects, Board, Settings, Login
-  components/     Shared controls, task drawer, dialogs, charts
-  lib/            Dates, colors, task and progress rules, the data format
-  actions.ts      Every change: updates the screen at once, then saves in the background
-server/           Express API, used both locally and on Vercel
-  storage/        JSON file (local) and Postgres (Vercel) storage
-  auth.js         Password sign-in with a signed cookie
-api/index.js      The Vercel serverless function
-vercel.json       Vercel build settings, /api routing and security headers
+src/                React app (TypeScript)
+  pages/            Home, Today, My work, Projects, Board, Report, Settings, sign-in
+  components/       Shared controls, task drawer, dialogs, automations, search, charts
+  actions/          Every change. store.ts adds what follows from it, remembers undo, and saves
+  lib/              Rules without a screen: automations, reports, filters, dates, data format
+  sync/             Saving in the background, offline copy, other tabs and people, push
+  styles/           One stylesheet per area; tokens.css has the colors
+public/sw.js        Service worker: opens the app offline and shows notifications
+server/             Express API, used both locally and on Vercel
+  accounts.js       Sign-in, invites and account management
+  morning.js        The daily job; it runs src/lib/morning.ts, bundled by "npm run build"
+  storage/          One JSON file (your computer) or Postgres (online)
+api/index.js        The Vercel serverless function
+vercel.json         Vercel build settings, /api routing, the daily job and security headers
 ```
 
-| Command             | What it does                                                        |
-| ------------------- | ------------------------------------------------------------------- |
-| `npm run dev`       | Development server with hot reload at http://localhost:4400         |
-| `npm run build`     | Type-check and build the web app into `dist/`                       |
-| `npm start`         | Serve the built app (what `start.cmd` runs)                         |
-| `npm test`          | API, sign-in, Postgres storage (on PGlite) and progress-rule tests  |
-| `npm run typecheck` | TypeScript check                                                    |
+A change is shown at once, put in an outbox in the browser, and delivered in the background. The
+server gives every change a version number, so a browser can ask for only what is newer than what
+it has.
 
-| Variable         | Meaning                                                                 |
-| ---------------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`   | Postgres connection string (`POSTGRES_URL` also works). Without it, `data/db.json` is used; on Vercel it is required |
-| `APP_PASSWORD`   | Turns on sign-in; required on Vercel                                    |
-| `SESSION_SECRET` | Signs the sign-in cookie; required on Vercel                            |
-| `PORT`           | Local port, 4400 by default                                             |
-| `HOST`           | `127.0.0.1` by default (this computer only); `0.0.0.0` opens it to your network, so set `APP_PASSWORD` too |
-| `DAILY_DATA_DIR` | Where to keep `db.json` locally, `data/` by default                     |
+| Command             | What it does                                                           |
+| ------------------- | ---------------------------------------------------------------------- |
+| `npm run dev`       | Development server with hot reload at http://localhost:4400            |
+| `npm run demo`      | The same with made-up data, at http://localhost:4410                   |
+| `npm run demo:team` | The same with three people who sign in, at http://localhost:4411       |
+| `npm run build`     | Type-check, build the web app into `dist/` and the daily job's rules   |
+| `npm start`         | Serve the built app (what `start.cmd` runs)                            |
+| `npm test`          | All tests; the ones for Postgres run on PGlite, without a server       |
+| `npm run typecheck` | TypeScript check                                                       |
+
+| Variable         | Meaning                                                                    |
+| ---------------- | -------------------------------------------------------------------------- |
+| `DATABASE_URL`   | Postgres connection string (`POSTGRES_URL` also works). Turns on accounts; required on Vercel. Without it, `data/db.json` is used |
+| `SETUP_CODE`     | Needed to create the first account on Vercel                               |
+| `CRON_SECRET`    | Lets Vercel's daily job in                                                 |
+| `PORT`           | Local port, 4400 by default                                                |
+| `HOST`           | `127.0.0.1` by default (this computer only); `0.0.0.0` opens it to your network, which needs `DATABASE_URL` so that people sign in |
+| `DAILY_DATA_DIR` | Where to keep `db.json` locally, `data/` by default                        |

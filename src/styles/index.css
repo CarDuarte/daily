@@ -14,4 +14,8 @@
 @import './projects.css';
 @import './today.css';
 @import './settings.css';
+@import './lists.css';
+@import './automations.css';
+@import './accounts.css';
+@import './pages.css';
 @import './responsive.css';

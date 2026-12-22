@@ -1,47 +1,69 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { boot, refreshIfStale } from './actions';
+import { Component, useEffect, useState, type ReactNode } from 'react';
+import { boot } from './actions';
 import { ActivityDialogHost, ConfirmHost, ProjectDialogHost, Toasts } from './components/Dialogs';
+import { AutomationsHost } from './components/Automations';
+import { QuickAddHost } from './components/QuickAdd';
 import { Sidebar, TopBar } from './components/Shell';
+import { ShortcutsHost, useShortcuts } from './components/Shortcuts';
 import { TaskDrawer } from './components/TaskDrawer';
 import { BoardPage } from './pages/Board';
 import { HomePage } from './pages/Home';
-import { LoginPage } from './pages/Login';
+import { LoginPage, SetupPage, WelcomePage } from './pages/Login';
 import { MyWorkPage } from './pages/MyWork';
 import { ProjectsPage } from './pages/Projects';
+import { ReportPage } from './pages/Report';
 import { SettingsPage } from './pages/Settings';
 import { TodayPage } from './pages/Today';
-import { useRoute } from './router';
-import { bootErrorAtom, dbAtom, sessionAtom, useAtom } from './state';
+import { type Route, useRoute } from './router';
+import { bootErrorAtom, dbAtom, sessionAtom, useAtom, useDb } from './state';
+import { handleLaunch } from './sync/launch';
 
 export function App() {
   const session = useAtom(sessionAtom);
   const db = useAtom(dbAtom);
   const bootError = useAtom(bootErrorAtom);
+  const route = useRoute();
 
   useEffect(() => {
     void boot();
   }, []);
 
-  // Coming back to the tab picks up changes made on another device.
-  useEffect(() => {
-    const onFocus = () => refreshIfStale();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshIfStale();
-    };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, []);
-
   if (bootError) return <Notice title="Daily couldn’t load" message={bootError} retry />;
   if (!session) return <Loading />;
   if (session.configError) return <Notice title="Setup needed" message={session.configError} />;
-  if (!session.authenticated) return <LoginPage />;
+  if (route.page === 'welcome') return <WelcomePage key={route.token} token={route.token} />;
+  if (session.setup) return <SetupPage codeNeeded={session.setup.codeNeeded} />;
+  if (!session.user) return <LoginPage />;
   if (!db) return <Loading />;
-  return <Shell />;
+  return (
+    <Fallback>
+      <Shell key={session.user.id} />
+    </Fallback>
+  );
+}
+
+/** Shown instead of a blank page when something in the app fails. */
+class Fallback extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="center-screen">
+        <div className="notice-card" role="alert">
+          <h1>Something went wrong</h1>
+          <p>Your data is safe: changes are saved as you make them. If this keeps happening, this is what failed: {this.state.error.message}</p>
+          <a className="btn primary" href="#/" onClick={() => setTimeout(() => window.location.reload())}>
+            Reload Daily
+          </a>
+        </div>
+      </div>
+    );
+  }
 }
 
 function Loading() {
@@ -68,9 +90,36 @@ function Notice({ title, message, retry = false }: { title: string; message: str
   );
 }
 
+const TITLES: Record<Route['page'], string> = {
+  home: 'Home',
+  today: 'Today',
+  work: 'My work',
+  projects: 'Projects',
+  project: 'Project',
+  report: 'Report',
+  settings: 'Settings',
+  welcome: 'Welcome',
+};
+
+/** Names the browser tab after the page, or after what the timer is running for. */
+function useTitle(route: Route) {
+  const { projects, timer } = useDb();
+  const page = route.page === 'project' ? projects.find((p) => p.id === route.id)?.name ?? TITLES.project : TITLES[route.page];
+  const title = timer ? `⏱ ${timer.title || 'Timer running'}` : page;
+  useEffect(() => {
+    document.title = `${title} · Daily`;
+    return () => {
+      document.title = 'Daily';
+    };
+  }, [title]);
+}
+
 function Shell() {
   const route = useRoute();
   const [navOpen, setNavOpen] = useState(false);
+  useTitle(route);
+  useShortcuts();
+  useEffect(handleLaunch, []);
 
   useEffect(() => {
     setNavOpen(false);
@@ -79,9 +128,6 @@ function Shell() {
 
   let page: ReactNode;
   switch (route.page) {
-    case 'home':
-      page = <HomePage />;
-      break;
     case 'today':
       page = <TodayPage key={route.date ?? 'today'} date={route.date} />;
       break;
@@ -94,9 +140,14 @@ function Shell() {
     case 'project':
       page = <BoardPage key={route.id} projectId={route.id} />;
       break;
+    case 'report':
+      page = <ReportPage />;
+      break;
     case 'settings':
       page = <SettingsPage />;
       break;
+    default:
+      page = <HomePage />;
   }
 
   return (
@@ -115,6 +166,9 @@ function Shell() {
       <TaskDrawer />
       <ProjectDialogHost />
       <ActivityDialogHost />
+      <QuickAddHost />
+      <AutomationsHost />
+      <ShortcutsHost />
       <ConfirmHost />
       <Toasts />
     </div>

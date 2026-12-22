@@ -1,0 +1,117 @@
+/* ========================================================================== Accounts, access, tags, backups */
+
+.private-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--ink-3);
+}
+
+.access-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 10px 2px 0;
+}
+
+.align-end {
+  align-self: flex-end;
+}
+
+.account-list,
+.tag-rows,
+.backup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.account,
+.backup-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.account.off strong {
+  color: var(--ink-3);
+}
+
+.account .select {
+  max-width: 200px;
+}
+
+.tag-rows {
+  margin-top: 10px;
+}
+
+.tag-rows li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 4px;
+  border-radius: 6px;
+}
+
+.tag-rows li:hover {
+  background: var(--surface-2);
+}
+
+.tag-rows li > span:first-child {
+  color: var(--ink-3);
+}
+
+.who-are-you {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.settings-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 680px) {
+  .account {
+    flex-wrap: wrap;
+  }
+
+  .account > .grow {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .account .select {
+    flex: 1;
+    order: 1;
+  }
+
+  /* One line of filters to swipe through instead of three rows. */
+  .toolbar .toolbar-search,
+  .toolbar .toolbar-search input {
+    width: 100%;
+  }
+
+  .facets {
+    flex-wrap: nowrap;
+    width: 100%;
+    margin: 0 -16px;
+    padding: 2px 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    box-sizing: content-box;
+  }
+
+  .facets > * {
+    flex: none;
+  }
+
+  .builder-part {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

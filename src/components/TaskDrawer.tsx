@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, Ellipsis, Play, Plus, Sun, Trash2, X } from 'lucide-react';
+import { Copy, Ellipsis, ExternalLink, Play, Plus, Sun, Trash2, X } from 'lucide-react';
 import {
-  confirmDeleteTask,
+  deleteTasks,
   duplicateTask,
   moveTask,
   moveTaskToProject,
@@ -16,10 +16,13 @@ import {
 import { fillOf, inkOf } from '../lib/colors';
 import { formatDate, formatMinutes, formatTimestamp, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
+import { linksIn } from '../lib/insights';
 import { byOrder, effectiveProgress, isDone, ownerOf, priorityOf, statusOf } from '../lib/logic';
+import { describeRepeat, repeatFrom } from '../lib/repeat';
 import { hrefOf } from '../router';
-import { openTaskAtom, useAtom, useDb } from '../state';
-import type { Subtask, Task } from '../types';
+import { openTaskAtom, sessionAtom, useAtom, useDb } from '../state';
+import type { Repeat, Subtask, Task } from '../types';
+import { TagSuggestions } from './Selection';
 import { dueTone } from './TaskCells';
 import { AutoSaveText, CheckCircle, DateButton, InlineText, LabelPicker, Menu, ProgressSlider, useAnchor, useEscape } from './ui';
 
@@ -52,6 +55,7 @@ function TaskPanel({ id }: { id: string }) {
 
 function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const db = useDb();
+  const session = useAtom(sessionAtom);
   const { settings } = db;
   const today = todayKey();
   const done = isDone(settings, task);
@@ -126,7 +130,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
               },
             },
             'separator',
-            { label: 'Delete task', icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteTask(task) },
+            { label: 'Delete task', icon: <Trash2 size={15} />, danger: true, onSelect: () => deleteTasks([task.id]) },
           ]}
         />
       </header>
@@ -230,6 +234,11 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
             />
           </div>
 
+          <span className="field-label">Repeats</span>
+          <div>
+            <RepeatSelect task={task} />
+          </div>
+
           <span className="field-label">Planned for</span>
           <div className="row-gap">
             <DateButton
@@ -293,12 +302,17 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
             label="Notes"
             rows={5}
           />
+          {linksIn(task.notes).map((url) => (
+            <a key={url} className="note-link truncate" href={url} target="_blank" rel="noreferrer">
+              <ExternalLink size={13} aria-hidden="true" /> {url.replace(/^https?:\/\//, '')}
+            </a>
+          ))}
         </section>
 
         <section className="drawer-section">
           <div className="section-head">
             <h3>
-              Time logged <span className="count">{formatMinutes(loggedMinutes)}</span>
+              {session?.accounts ? 'Your time' : 'Time logged'} <span className="count">{formatMinutes(loggedMinutes)}</span>
             </h3>
             <div className="row-gap">
               <button
@@ -343,6 +357,41 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
         </footer>
       </div>
     </aside>
+  );
+}
+
+const REPEATS: Repeat[] = [
+  { every: 1, unit: 'day' },
+  { every: 1, unit: 'week' },
+  { every: 2, unit: 'week' },
+  { every: 1, unit: 'month' },
+  { every: 3, unit: 'month' },
+  { every: 6, unit: 'month' },
+  { every: 1, unit: 'year' },
+];
+
+/** When a repeating task is finished, the next one is created with its new due date. */
+function RepeatSelect({ task }: { task: Task }) {
+  const keyOf = (r: Repeat) => `${r.every} ${r.unit}`;
+  const current = task.repeat ? keyOf(task.repeat) : '';
+  const options = task.repeat && !REPEATS.some((r) => keyOf(r) === current) ? [...REPEATS, task.repeat] : REPEATS;
+  return (
+    <select
+      className="select sm"
+      value={current}
+      aria-label="Repeats"
+      onChange={(e) => {
+        const repeat = options.find((r) => keyOf(r) === e.target.value);
+        updateTask(task.id, { repeat: repeat ? repeatFrom(repeat, task.dueDate) : null });
+      }}
+    >
+      <option value="">Doesn’t repeat</option>
+      {options.map((r) => (
+        <option key={keyOf(r)} value={keyOf(r)}>
+          {describeRepeat(r)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -447,6 +496,7 @@ function EstimateInput({ value, onChange }: { value: number | null; onChange: (v
 }
 
 function TagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+  const db = useDb();
   const [draft, setDraft] = useState('');
   const add = () => {
     const tag = draft.trim().replace(/^#/, '');
@@ -477,7 +527,9 @@ function TagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string
         onBlur={add}
         placeholder={tags.length ? '' : 'Add a tag'}
         aria-label="Add a tag"
+        list="all-tags"
       />
+      <TagSuggestions tasks={db.tasks} />
     </div>
   );
 }

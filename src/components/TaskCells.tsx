@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
-import { ListChecks, Maximize2, StickyNote, Sun } from 'lucide-react';
+import { ListChecks, Maximize2, Repeat, StickyNote, Sun } from 'lucide-react';
 import { openTask, setTaskDone, updateTask } from '../actions';
 import { fillOf, inkOf } from '../lib/colors';
 import { formatRelative, todayKey } from '../lib/dates';
+import { describeRepeat } from '../lib/repeat';
 import { effectiveProgress, isDone, ownerOf, priorityOf, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
 import { useDb } from '../state';
 import type { Project, Task } from '../types';
+import { SelectBox } from './Selection';
 import { CheckCircle, DateButton, Dot, InlineText, LabelPicker, Pill, ProgressBar, ProgressSlider, useAnchor } from './ui';
 
 export function dueTone(task: Task, done: boolean, today = todayKey()): 'overdue' | 'today' | null {
@@ -145,6 +147,11 @@ export function TaskBadges({ task }: { task: Task }) {
           <StickyNote size={13} aria-label="Has notes" />
         </span>
       )}
+      {task.repeat && (
+        <span className="badge" title={describeRepeat(task.repeat)}>
+          <Repeat size={13} aria-label={describeRepeat(task.repeat)} />
+        </span>
+      )}
       {task.plannedFor === todayKey() && (
         <span className="badge" title="Planned for today">
           <Sun size={13} aria-label="Planned for today" />
@@ -159,6 +166,7 @@ export function TaskTitleCell({ task }: { task: Task }) {
   const done = isDone(settings, task);
   return (
     <div className="cell cell-title">
+      <SelectBox task={task} />
       <CheckCircle
         checked={done}
         onChange={(v) => setTaskDone(task.id, v)}
@@ -171,6 +179,7 @@ export function TaskTitleCell({ task }: { task: Task }) {
         label="task name"
       />
       <TaskBadges task={task} />
+      {task.tags.length > 0 && <span className="row-tags">{task.tags.map((tag) => `#${tag}`).join('  ')}</span>}
       <button type="button" className="open-btn" onClick={() => openTask(task.id)} aria-label={`Open ${task.title}`}>
         <Maximize2 size={13} aria-hidden="true" />
         <span>Open</span>

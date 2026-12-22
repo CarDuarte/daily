@@ -1,0 +1,269 @@
+/* ========================================================================== Automations */
+
+.rules {
+  display: grid;
+  gap: 18px;
+}
+
+.rules ul,
+.recipes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 10px 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.rule.off .rule-text {
+  color: var(--ink-3);
+}
+
+.rule-text {
+  margin-bottom: 2px;
+}
+
+.rule-then {
+  display: block;
+  color: var(--ink-2);
+}
+
+.rule-then::before {
+  content: '→ ';
+}
+
+.recipes {
+  margin-top: 12px;
+}
+
+.recipe {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+}
+
+.recipe svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+.recipe strong {
+  font-weight: 600;
+}
+
+.recipe:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.builder {
+  display: grid;
+  gap: 16px;
+}
+
+.builder-part {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.builder-part > h3 {
+  padding-top: 6px;
+}
+
+.builder-part > div {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.builder-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.builder-row .select {
+  max-width: 100%;
+}
+
+.builder-row textarea,
+.builder-row .grow {
+  flex: 1 1 200px;
+}
+
+.days-input {
+  width: 68px;
+}
+
+.rule-preview {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 1px 0 0;
+  border-radius: 10px;
+  background: var(--ink-3);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.15s;
+}
+
+.switch:checked {
+  background: var(--accent-btn);
+}
+
+.switch:checked::after {
+  transform: translateX(14px);
+}
+
+/* ========================================================================== Notifications and save status */
+
+.bell {
+  position: relative;
+}
+
+.bell-count {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.inbox {
+  width: 380px;
+}
+
+.inbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notices {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.notice:hover {
+  background: var(--surface-2);
+}
+
+.notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+
+.notice .grow {
+  display: grid;
+  gap: 2px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.notice.unread .grow > :first-child {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.unread-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.inbox-empty {
+  padding: 20px 16px;
+}
+
+.inbox-foot {
+  display: flex;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+/* Most saves are over before this shows. */
+.sync-status.saving {
+  animation: appear 0.2s 1s both;
+}
+
+.sync-status.waiting {
+  color: var(--warning-text);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

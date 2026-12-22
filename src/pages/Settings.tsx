@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, LogOut, Monitor, Moon, Plus, Repeat, Sun, Trash2, Upload } from 'lucide-react';
-import { confirmDialog, exportData, importData, logout, updateSettings } from '../actions';
+import { ArrowDown, ArrowUp, Download, History, LogOut, Monitor, Moon, Plus, Repeat, Sun, Tags, Trash2, Upload, Zap } from 'lucide-react';
+import { confirmDialog, exportCsv, exportData, importData, logout, openAutomations, updateSettings } from '../actions';
+import { AccountSection, PeopleSection } from '../components/Accounts';
+import { BackupsDialog, TagsDialog } from '../components/DataTools';
 import { RoutinesDialog } from '../components/Dialogs';
 import { ColorSwatches, Pill, Popover, Segmented, useAnchor } from '../components/ui';
 import { CATEGORICAL, colorName, fillOf, LABEL_COLORS } from '../lib/colors';
+import { todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
+import { ownerOf, priorityOf, statusOf } from '../lib/logic';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
-import { sessionAtom, storageAtom, useAtom, useDb } from '../state';
-import type { Label, Settings, StatusKind } from '../types';
+import { sessionAtom, storageAtom, useAtom, useDb, useMe } from '../state';
+import type { DB, Label, Settings, StatusKind } from '../types';
 
 function validate(s: Settings): string[] {
   const errors: string[] = [];
@@ -26,7 +30,10 @@ export function SettingsPage() {
   const session = useAtom(sessionAtom);
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const [draft, setDraft] = useState<Settings>(db.settings);
-  const [managingRoutines, setManagingRoutines] = useState(false);
+  const [dialog, setDialog] = useState<'routines' | 'tags' | 'backups' | null>(null);
+  const admin = useMe().role === 'admin';
+  const tagCount = new Set(db.tasks.flatMap((t) => t.tags)).size;
+  const rules = db.automations.filter((a) => a.enabled).length;
   const saved = useRef(db.settings);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -70,9 +77,12 @@ export function SettingsPage() {
       <header className="page-head">
         <div>
           <h1>Settings</h1>
-          <p className="page-sub">Labels, preferences and your data</p>
+          <p className="page-sub">{session?.accounts ? 'Your account, people, labels and data' : 'Labels, preferences and your data'}</p>
         </div>
       </header>
+
+      {session?.accounts && <AccountSection />}
+      {session?.accounts && admin && <PeopleSection />}
 
       <section className="card settings-section">
         <h2>Appearance</h2>
@@ -98,6 +108,7 @@ export function SettingsPage() {
       </section>
 
       <section className="card settings-section">
+        {session?.accounts && <p className="hint">Statuses, priorities and people are the same for everyone. The settings under “Your day” are only yours.</p>}
         <h2>Statuses</h2>
         <p className="muted small">
           The options in every task’s Status column. “Done” statuses count as 100% and complete the task; moving a task’s progress off 0%
@@ -167,13 +178,31 @@ export function SettingsPage() {
       </section>
 
       <section className="card settings-section">
-        <h2>Routines</h2>
+        <h2>Tidy and automate</h2>
         <div className="setting-row">
           <div>
-            <strong>{db.routines.length} routines</strong>
-            <p className="muted small">Recurring activities you check off on the Today page.</p>
+            <strong>Automations</strong>
+            <p className="muted small">{rules === 1 ? '1 rule does' : `${rules} rules do`} things for you when something changes or a day comes.</p>
           </div>
-          <button type="button" className="btn" onClick={() => setManagingRoutines(true)}>
+          <button type="button" className="btn" onClick={() => openAutomations(null)}>
+            <Zap size={15} aria-hidden="true" /> Automations
+          </button>
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Tags</strong>
+            <p className="muted small">{tagCount === 1 ? '1 tag' : `${tagCount} tags`} in use. Rename them, join two into one, or remove them from all tasks.</p>
+          </div>
+          <button type="button" className="btn" onClick={() => setDialog('tags')}>
+            <Tags size={15} aria-hidden="true" /> Manage tags
+          </button>
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Routines</strong>
+            <p className="muted small">{db.routines.length} recurring activities you check off on the Today page.</p>
+          </div>
+          <button type="button" className="btn" onClick={() => setDialog('routines')}>
             <Repeat size={15} aria-hidden="true" /> Manage routines
           </button>
         </div>
@@ -185,42 +214,56 @@ export function SettingsPage() {
           <div>
             <strong>Stored in</strong>
             <p className="muted small">
-              {storage?.kind === 'postgres'
-                ? 'A Postgres database (DATABASE_URL), shared by every device you sign in from.'
-                : storage?.location ?? 'Unknown'}
+              {storage?.kind === 'postgres' ? 'The Postgres database on the server, with a copy on each device you sign in from.' : storage?.location ?? 'Unknown'}
             </p>
           </div>
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Backups</strong>
+            <p className="muted small">Go back to how things were on an earlier day.</p>
+          </div>
+          <button type="button" className="btn" onClick={() => setDialog('backups')}>
+            <History size={15} aria-hidden="true" /> Backups
+          </button>
         </div>
         <div className="setting-row">
           <div>
             <strong>Export</strong>
             <p className="muted small">Download everything as one JSON file, as a backup or to move to another install.</p>
           </div>
-          <button type="button" className="btn" onClick={exportData}>
-            <Download size={15} aria-hidden="true" /> Export
-          </button>
+          <span className="row-gap">
+            <button type="button" className="btn ghost" onClick={() => exportCsv(`daily-tasks-${todayKey()}.csv`, taskRows(db))} title="All tasks, to open in Excel">
+              Tasks as CSV
+            </button>
+            <button type="button" className="btn" onClick={exportData}>
+              <Download size={15} aria-hidden="true" /> Export
+            </button>
+          </span>
         </div>
-        <div className="setting-row">
-          <div>
-            <strong>Import</strong>
-            <p className="muted small">Replace all data with the contents of an export file.</p>
+        {admin && (
+          <div className="setting-row">
+            <div>
+              <strong>Import</strong>
+              <p className="muted small">Replace all data with the contents of an export file.</p>
+            </div>
+            <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
+              <Upload size={15} aria-hidden="true" /> Import…
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importData(file);
+              }}
+            />
           </div>
-          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
-            <Upload size={15} aria-hidden="true" /> Import…
-          </button>
-          <input
-            ref={fileInput}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) void importData(file);
-            }}
-          />
-        </div>
-        {session?.authRequired && (
+        )}
+        {session?.accounts && (
           <div className="setting-row">
             <div>
               <strong>Sign out</strong>
@@ -233,9 +276,35 @@ export function SettingsPage() {
         )}
       </section>
 
-      {managingRoutines && <RoutinesDialog onClose={() => setManagingRoutines(false)} />}
+      {dialog === 'routines' && <RoutinesDialog onClose={() => setDialog(null)} />}
+      {dialog === 'tags' && <TagsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'backups' && <BackupsDialog onClose={() => setDialog(null)} />}
     </div>
   );
+}
+
+function taskRows(db: DB): (string | number | null)[][] {
+  const { settings } = db;
+  const projects = new Map(db.projects.map((p) => [p.id, p.name]));
+  const groups = new Map(db.groups.map((g) => [g.id, g.name]));
+  return [
+    ['Project', 'Group', 'Task', 'Status', 'Priority', 'Owner', 'Progress %', 'Start', 'Due', 'Completed', 'Estimate (h)', 'Tags', 'Notes'],
+    ...db.tasks.map((t) => [
+      projects.get(t.projectId) ?? '',
+      groups.get(t.groupId) ?? '',
+      t.title,
+      statusOf(settings, t.statusId).name,
+      priorityOf(settings, t.priorityId)?.name ?? '',
+      ownerOf(settings, t.ownerId)?.name ?? '',
+      t.progress,
+      t.startDate,
+      t.dueDate,
+      t.completedAt?.slice(0, 10) ?? null,
+      t.estimateHours,
+      t.tags.join(', '),
+      t.notes,
+    ]),
+  ];
 }
 
 const trimName = (l: Label): Label => ({ ...l, name: l.name.trim() });

@@ -1,0 +1,165 @@
+/* ========================================================================== Suggestions, attention, notes, report */
+
+.sub-head .btn {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+
+.suggestion:hover {
+  background: var(--surface-2);
+}
+
+.suggestion-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.suggestion-title:hover > :first-child {
+  color: var(--accent-text);
+}
+
+.attention {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.attention a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--ink);
+}
+
+.attention a:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.attention svg:first-child {
+  color: var(--warning-text);
+}
+
+.attention svg:last-child {
+  color: var(--ink-3);
+}
+
+.all-good {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.all-good svg {
+  color: var(--good-text);
+}
+
+.note-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.report {
+  display: grid;
+  gap: 26px;
+  max-width: 860px;
+  padding: 24px 28px;
+}
+
+.report h2 {
+  font-size: 17px;
+}
+
+.report-group {
+  margin-top: 12px;
+}
+
+.report-group h3 {
+  color: var(--ink-2);
+}
+
+.report-group ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.report-group li {
+  padding: 2px 0;
+}
+
+.report-item {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.report-item:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.report-text {
+  white-space: pre-wrap;
+}
+
+@media print {
+  :root,
+  [data-theme='dark'] {
+    color-scheme: light;
+    --page: #ffffff;
+    --surface: #ffffff;
+    --ink: #000000;
+    --ink-2: #333333;
+    --ink-3: #555555;
+    --border: transparent;
+  }
+
+  .sidebar,
+  .topbar,
+  .toasts,
+  .skip-link,
+  .no-print {
+    display: none !important;
+  }
+
+  .app,
+  .main,
+  .content,
+  html,
+  body,
+  #root {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .report {
+    max-width: none;
+    padding: 0;
+  }
+
+  .report-group {
+    break-inside: avoid;
+  }
+}

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { CircleCheck, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import {
   confirmDeleteProject,
-  confirmDialog,
   createActivity,
   createProject,
   createRoutine,
@@ -19,8 +18,9 @@ import { categoricalAt } from '../lib/colors';
 import { formatMinutes, isDateKey, parseDuration, todayKey, WEEKDAY_LETTERS, WEEKDAY_NAMES } from '../lib/dates';
 import { byOrder, isDone, PROJECT_STATUSES } from '../lib/logic';
 import { navigate } from '../router';
-import { activityDialogAtom, confirmAtom, projectDialogAtom, toastsAtom, useAtom, useDb } from '../state';
+import { activityDialogAtom, confirmAtom, projectDialogAtom, sessionAtom, toastsAtom, useAtom, useDb } from '../state';
 import type { Activity, ProjectStatus } from '../types';
+import { AccessField } from './Accounts';
 import { ColorSwatches, Dot, InlineText, Modal, ProgressSlider, Segmented } from './ui';
 
 // ---------- Project
@@ -47,6 +47,8 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
   const [progressMode, setProgressMode] = useState(existing?.progressMode ?? 'auto');
   const [manualProgress, setManualProgress] = useState(existing?.manualProgress ?? 0);
   const [template, setTemplate] = useState<ProjectTemplate>('simple');
+  const [members, setMembers] = useState(existing?.members ?? null);
+  const accounts = useAtom(sessionAtom)?.accounts;
 
   const datesOk = !startDate || !dueDate || startDate <= dueDate;
   const valid = name.trim() !== '' && datesOk;
@@ -63,6 +65,7 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
       dueDate: dueDate || null,
       progressMode,
       manualProgress,
+      members,
     };
     onClose();
     if (existing) {
@@ -194,6 +197,7 @@ function ProjectDialog({ projectId, onClose }: { projectId: string | null; onClo
             <p className="hint">The average progress of the project’s tasks; done tasks count as 100%.</p>
           )}
         </div>
+        {accounts && <AccessField members={members} onChange={setMembers} />}
         {!existing && (
           <label className="field">
             <span>Start with these groups</span>
@@ -275,12 +279,9 @@ function ActivityDialog({
     onClose();
   };
 
-  const remove = async () => {
-    if (!existing) return;
-    if (await confirmDialog({ title: 'Delete this entry?', message: `“${existing.title}” (${formatMinutes(existing.minutes)}) will be removed from your log.`, confirmLabel: 'Delete', danger: true })) {
-      deleteActivity(existing.id);
-      onClose();
-    }
+  const remove = () => {
+    if (existing) deleteActivity(existing.id);
+    onClose();
   };
 
   return (
@@ -449,15 +450,7 @@ export function RoutinesDialog({ onClose }: { onClose: () => void }) {
                 type="button"
                 className="icon-btn sm"
                 aria-label={`Delete ${r.name}`}
-                onClick={async () => {
-                  const ok = await confirmDialog({
-                    title: 'Delete this routine?',
-                    message: `“${r.name}” and its check-off history will be deleted.`,
-                    confirmLabel: 'Delete',
-                    danger: true,
-                  });
-                  if (ok) deleteRoutine(r.id);
-                }}
+                onClick={() => deleteRoutine(r.id)}
               >
                 <Trash2 size={15} />
               </button>
@@ -523,6 +516,18 @@ export function Toasts() {
         <div key={t.id} className={`toast ${t.kind}`}>
           {t.kind === 'error' ? <TriangleAlert size={16} aria-hidden="true" /> : <CircleCheck size={16} aria-hidden="true" />}
           <span>{t.message}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                dismissToast(t.id);
+                t.action!.run();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
           <button type="button" className="icon-btn sm" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
             <X size={14} />
           </button>

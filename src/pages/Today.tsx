@@ -1,18 +1,20 @@
-import { useRef, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Flame, Play, Plus, Repeat, Search, StickyNote, Sun, Trash2, X } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Flame, Lightbulb, Play, Plus, Repeat, Search, StickyNote, Sun, Trash2, X } from 'lucide-react';
 import {
   completedOn,
-  confirmDialog,
   createActivity,
   createTask,
   deleteActivity,
   openActivityDialog,
+  openTask,
   setDayNote,
   startTimer,
   toast,
   toggleRoutine,
   updateTask,
+  updateTasks,
 } from '../actions';
+import { CapturedTokens, fieldsOf, useCapture } from '../components/QuickAdd';
 import { BarList } from '../components/Charts';
 import { RoutinesDialog } from '../components/Dialogs';
 import { ProjectChip, TaskLine } from '../components/TaskCells';
@@ -28,9 +30,11 @@ import {
   weekday,
   WEEKDAY_NAMES,
 } from '../lib/dates';
+import { suggestForToday } from '../lib/insights';
 import { byOrder, isDone, priorityRank, routineAppliesOn, routineStreak } from '../lib/logic';
+import { isMine } from '../lib/people';
 import { navigate } from '../router';
-import { useDb } from '../state';
+import { useDb, useMe } from '../state';
 import type { Task } from '../types';
 
 export function TodayPage({ date: routeDate }: { date: string | null }) {
@@ -121,6 +125,7 @@ export function TodayPage({ date: routeDate }: { date: string | null }) {
 
 function PlanCard({ date }: { date: string }) {
   const db = useDb();
+  const me = useMe();
   const { settings } = db;
   const isToday = date === todayKey();
   const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
@@ -131,10 +136,15 @@ function PlanCard({ date }: { date: string }) {
 
   const planned = db.tasks.filter((t) => t.plannedFor === date).sort(byPlan);
   const plannedIds = new Set(planned.map((t) => t.id));
-  const open = (t: Task) => !plannedIds.has(t.id) && !isDone(settings, t) && !archived.has(t.projectId);
-  const overdue = isToday ? db.tasks.filter((t) => open(t) && t.dueDate !== null && t.dueDate < date).sort(byPlan) : [];
-  const due = db.tasks.filter((t) => open(t) && t.dueDate === date).sort(byPlan);
-  const finished = db.tasks.filter((t) => !plannedIds.has(t.id) && completedOn(t, settings, date));
+  const open = (t: Task) => !plannedIds.has(t.id) && !isDone(settings, t) && !archived.has(t.projectId) && isMine(settings, t, me.id);
+  const left = isToday ? db.tasks.filter((t) => !isDone(settings, t) && t.plannedFor !== null && t.plannedFor < date).sort(byPlan) : [];
+  const leftIds = new Set(left.map((t) => t.id));
+  const overdue = isToday ? db.tasks.filter((t) => open(t) && !leftIds.has(t.id) && t.dueDate !== null && t.dueDate < date).sort(byPlan) : [];
+  const due = db.tasks.filter((t) => open(t) && !leftIds.has(t.id) && t.dueDate === date).sort(byPlan);
+  const suggested = isToday ? suggestForToday(db, me.id, date) : [];
+  const finished = db.tasks.filter((t) => !plannedIds.has(t.id) && completedOn(t, settings, date) && isMine(settings, t, me.id));
+  const estimated = planned.filter((t) => !isDone(settings, t)).reduce((sum, t) => sum + (t.estimateHours ?? 0) * 60, 0);
+  const goal = settings.dailyGoalMinutes;
   const plannedDone = planned.filter((t) => isDone(settings, t)).length;
   const pct = planned.length ? Math.round((plannedDone / planned.length) * 100) : 0;
 
@@ -143,7 +153,15 @@ function PlanCard({ date }: { date: string }) {
       <header className="card-head">
         <div>
           <h2>Plan</h2>
-          <p className="card-sub">{planned.length ? `${plannedDone} of ${planned.length} planned tasks done` : 'What do you want to get done?'}</p>
+          <p className="card-sub">
+            {planned.length ? `${plannedDone} of ${planned.length} planned tasks done` : 'What do you want to get done?'}
+            {estimated > 0 && (
+              <span className={goal && estimated > goal ? 'tone-overdue' : ''}>
+                {' · '}
+                {formatMinutes(estimated)} still to do{goal && estimated > goal ? `, more than your ${formatMinutes(goal)} day` : ''}
+              </span>
+            )}
+          </p>
         </div>
         {planned.length > 0 && (
           <div className="head-meter">
@@ -176,8 +194,40 @@ function PlanCard({ date }: { date: string }) {
       ) : (
         <p className="muted small pad-y">Nothing planned yet. Add a task above, or pull in one that is due.</p>
       )}
+      {left.length > 0 && (
+        <TaskGroup
+          title="Left from earlier days"
+          tasks={left}
+          date={date}
+          action={
+            <button type="button" className="btn ghost sm" onClick={() => updateTasks(left.map((t) => t.id), { plannedFor: date })}>
+              <Sun size={13} aria-hidden="true" /> Plan {left.length === 1 ? 'it' : 'all'} for today
+            </button>
+          }
+        />
+      )}
       {overdue.length > 0 && <TaskGroup title="Overdue" tone="overdue" tasks={overdue} date={date} />}
       {due.length > 0 && <TaskGroup title={isToday ? 'Due today' : 'Due this day'} tasks={due} date={date} />}
+      {suggested.length > 0 && (
+        <div className="task-group suggestions">
+          <h3 className="sub-head">
+            <Lightbulb size={14} aria-hidden="true" /> Suggested
+          </h3>
+          <div className="task-list">
+            {suggested.map(({ task, reasons }) => (
+              <div key={task.id} className="suggestion">
+                <button type="button" className="suggestion-title" onClick={() => openTask(task.id)}>
+                  <span className="truncate">{task.title}</span>
+                  <span className="muted small truncate">{reasons.join(' · ')}</span>
+                </button>
+                <button type="button" className="btn sm" onClick={() => updateTask(task.id, { plannedFor: date })} aria-label={`Plan ${task.title} for today`}>
+                  <Sun size={13} aria-hidden="true" /> Plan
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {finished.length > 0 && <TaskGroup title="Also finished" tasks={finished} date={date} canPlan={false} />}
     </section>
   );
@@ -189,17 +239,20 @@ function TaskGroup({
   date,
   tone,
   canPlan = true,
+  action,
 }: {
   title: string;
   tasks: Task[];
   date: string;
   tone?: 'overdue';
   canPlan?: boolean;
+  action?: ReactNode;
 }) {
   return (
     <div className="task-group">
       <h3 className={`sub-head${tone ? ` tone-${tone}` : ''}`}>
         {title} <span className="count">{tasks.length}</span>
+        {action}
       </h3>
       <div className="task-list">
         {tasks.map((t) => (
@@ -222,21 +275,21 @@ function TaskGroup({
 
 function QuickAdd({ date }: { date: string }) {
   const db = useDb();
-  const [title, setTitle] = useState('');
+  const { text, captured, setText, keepAsText, reset } = useCapture();
   const [savedProject, setSavedProject] = useLocalState('daily.quickadd.project', 'seed-inbox');
   const pick = useAnchor();
   const projects = db.projects.filter((p) => p.status === 'active' || p.status === 'on_hold').sort(byOrder);
   const projectId = projects.some((p) => p.id === savedProject) ? savedProject : projects[0]?.id ?? '';
 
   const add = () => {
-    const text = title.trim();
-    if (!text) return;
-    if (!projectId) {
+    if (!captured.title) return;
+    const target = captured.projectId ?? projectId;
+    if (!target) {
       toast('Create a project first; new tasks need one.', 'error');
       return;
     }
-    createTask({ projectId, title: text, plannedFor: date });
-    setTitle('');
+    createTask({ ...fieldsOf(captured), projectId: target, plannedFor: date });
+    reset();
   };
 
   return (
@@ -249,7 +302,7 @@ function QuickAdd({ date }: { date: string }) {
         }}
       >
         <Plus size={16} aria-hidden="true" />
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Add a task for this day" aria-label="New task for this day" />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a task for this day" aria-label="New task for this day" />
         <select className="select sm" value={projectId} onChange={(e) => setSavedProject(e.target.value)} aria-label="Project for the new task">
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
@@ -257,10 +310,11 @@ function QuickAdd({ date }: { date: string }) {
             </option>
           ))}
         </select>
-        <button type="submit" className="btn primary sm" disabled={!title.trim()}>
+        <button type="submit" className="btn primary sm" disabled={!captured.title}>
           Add
         </button>
       </form>
+      <CapturedTokens captured={captured} onKeep={keepAsText} />
       <button type="button" className="btn ghost sm" onClick={pick.toggle} aria-expanded={Boolean(pick.anchor)}>
         <Search size={14} aria-hidden="true" /> Add an existing task
       </button>
@@ -414,12 +468,6 @@ function TimeLogCard({ date }: { date: string }) {
       };
     });
 
-  const remove = async (id: string, title: string) => {
-    if (await confirmDialog({ title: 'Delete this entry?', message: `“${title}” will be removed from your log.`, confirmLabel: 'Delete', danger: true })) {
-      deleteActivity(id);
-    }
-  };
-
   return (
     <section className="card">
       <header className="card-head">
@@ -450,7 +498,7 @@ function TimeLogCard({ date }: { date: string }) {
                   {a.notes && <StickyNote size={13} aria-label="Has notes" />}
                 </button>
                 {project && <ProjectChip project={project} />}
-                <button type="button" className="icon-btn sm reveal" aria-label={`Delete ${a.title}`} onClick={() => void remove(a.id, a.title)}>
+                <button type="button" className="icon-btn sm reveal" aria-label={`Delete ${a.title}`} onClick={() => deleteActivity(a.id)}>
                   <Trash2 size={14} />
                 </button>
               </li>
