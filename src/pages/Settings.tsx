@@ -9,6 +9,7 @@ import { CATEGORICAL, colorName, fillOf, LABEL_COLORS } from '../lib/colors';
 import { todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
 import { ownerOf, priorityOf, statusOf } from '../lib/logic';
+import { countWork } from '../lib/subtasks';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { sessionAtom, storageAtom, useAtom, useDb, useMe } from '../state';
 import type { DB, Label, Settings, StatusKind } from '../types';
@@ -50,16 +51,17 @@ export function SettingsPage() {
     const statusIds = new Set(draft.statuses.map((s) => s.id));
     const priorityIds = new Set(draft.priorities.map((p) => p.id));
     const personIds = new Set(draft.people.map((p) => p.id));
-    const affected = db.tasks.filter(
+    const tasks = db.tasks.filter(
       (t) =>
         !statusIds.has(t.statusId) ||
         (t.priorityId !== null && !priorityIds.has(t.priorityId)) ||
         (t.ownerId !== null && !personIds.has(t.ownerId)),
     ).length;
-    if (affected) {
+    const subtasks = db.tasks.flatMap((t) => t.subtasks).filter((s) => !s.done && s.statusId !== null && !statusIds.has(s.statusId)).length;
+    if (tasks + subtasks) {
       const ok = await confirmDialog({
         title: 'Remove labels in use?',
-        message: `${affected} task${affected === 1 ? ' uses' : 's use'} a status, priority or person you removed. They will move to the first “To do” status, or lose their priority or owner.`,
+        message: `${countWork(tasks, subtasks)} ${tasks + subtasks === 1 ? 'uses' : 'use'} a status, priority or person you removed. They will move to the first “To do” status, or lose their priority or owner.`,
         confirmLabel: 'Save changes',
       });
       if (!ok) return;
@@ -111,7 +113,7 @@ export function SettingsPage() {
         {session?.accounts && <p className="hint">Statuses, priorities and people are the same for everyone. The settings under “Your day” are only yours.</p>}
         <h2>Statuses</h2>
         <p className="muted small">
-          The options in every task’s Status column. “Done” statuses count as 100% and complete the task; moving a task’s progress off 0%
+          The options for the status of tasks and subtasks. “Done” statuses count as 100% and complete the task; moving a task’s progress off 0%
           switches a “To do” status to the first “In progress” one.
         </p>
         <LabelEditor labels={draft.statuses} noun="status" onChange={(statuses) => setDraft({ ...draft, statuses })} />

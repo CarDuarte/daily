@@ -4,6 +4,7 @@ import {
   activityDialogAtom,
   automationsAtom,
   confirmAtom,
+  openSubtaskAtom,
   openTaskAtom,
   projectDialogAtom,
   quickAddAtom,
@@ -45,7 +46,10 @@ export function confirmDialog(request: Omit<ConfirmRequest, 'resolve'>): Promise
   });
 }
 
-export const openTask = (id: string | null) => openTaskAtom.set(id);
+export function openTask(id: string | null, subtaskId: string | null = null) {
+  openSubtaskAtom.set(subtaskId);
+  openTaskAtom.set(id);
+}
 export const openQuickAdd = (defaults: Partial<Task> = {}) => quickAddAtom.set(defaults);
 export const openAutomations = (projectId: string | null) => automationsAtom.set(projectId ?? 'all');
 export const select = (ids: Iterable<string> = []) => selectionAtom.set(new Set(ids));

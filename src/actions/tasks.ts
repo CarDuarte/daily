@@ -1,10 +1,11 @@
 import { isoToKey } from '../lib/dates';
 import { newId } from '../lib/ids';
-import { applyTaskRules, byOrder, defaultStatusId, firstOfKind, groupDefaults, isDone, nextOrder, taskDefaults } from '../lib/logic';
+import { applyTaskRules, byOrder, defaultStatusId, firstOfKind, groupDefaults, isDone, nextOrder, subtaskDefaults, taskDefaults } from '../lib/logic';
 import { repeatFrom } from '../lib/repeat';
+import { subtaskStatus, withStatus } from '../lib/subtasks';
 import { openTaskAtom } from '../state';
 import { mayReach } from './files';
-import type { Changes, Settings, Task } from '../types';
+import type { Changes, Settings, Subtask, Task } from '../types';
 import { createGroup, unlinkPuts } from './projects';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
 
@@ -161,6 +162,38 @@ export async function moveTaskToProject(taskId: string, projectId: string) {
   const group = db().groups.filter((g) => g.projectId === projectId).sort(byOrder)[0] ?? createGroup(projectId, 'Tasks');
   moveTask(taskId, group.id, null);
 }
+
+// ---------- subtasks
+
+/** Changes one subtask. Finishing or reopening it moves the progress of its task along; nothing else does. */
+export function updateSubtask(taskId: string, id: string, patch: Partial<Pick<Subtask, 'title' | 'statusId' | 'dueDate'>>, label: string) {
+  const { settings } = db();
+  updateTasks(
+    [taskId],
+    (task) => {
+      const before = task.subtasks.find((s) => s.id === id);
+      if (!before) return {};
+      const after = patch.statusId ? withStatus(settings, { ...before, ...patch }, patch.statusId) : { ...before, ...patch };
+      const subtasks = task.subtasks.map((s) => (s.id === id ? after : s));
+      if (after.done === before.done) return { subtasks };
+      return { subtasks, progress: Math.round((subtasks.filter((s) => s.done).length / subtasks.length) * 100) };
+    },
+    label,
+  );
+}
+
+export function setSubtaskDone(taskId: string, id: string, done: boolean) {
+  const { id: statusId } = subtaskStatus(db().settings, { done, statusId: null });
+  updateSubtask(taskId, id, { statusId }, done ? 'finish subtask' : 'reopen subtask');
+}
+
+export const addSubtask = (taskId: string, title: string) =>
+  updateTasks([taskId], (task) => ({ subtasks: [...task.subtasks, { ...subtaskDefaults(), id: newId(), title }] }), 'add subtask');
+
+export const deleteSubtask = (taskId: string, id: string) =>
+  toastUndo('Subtask deleted.', updateTasks([taskId], (task) => ({ subtasks: task.subtasks.filter((s) => s.id !== id) }), 'delete subtask'));
+
+// ---------- finished tasks
 
 export function completedOn(task: Task, settings: Settings, date: string): boolean {
   return Boolean(task.completedAt) && isDone(settings, task) && isoToKey(task.completedAt!) === date;

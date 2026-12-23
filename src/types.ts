@@ -74,7 +74,11 @@ export interface Group {
 export interface Subtask {
   id: string;
   title: string;
+  /** Goes with the status (see subtaskStatus). */
   done: boolean;
+  /** Null until someone sets one. */
+  statusId: string | null;
+  dueDate: string | null;
 }
 
 /** How often a task comes back once it is done. */

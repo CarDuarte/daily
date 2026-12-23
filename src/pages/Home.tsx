@@ -2,6 +2,7 @@ import { ArrowRight, CircleCheck, FolderKanban, Plus, Sun, TriangleAlert } from 
 import { openNewProject } from '../actions';
 import { BarList, ChartCard, ColumnChart, deltaOf, StackedBar, StatTile, type BarItem } from '../components/Charts';
 import { WhoAreYou } from '../components/Accounts';
+import { SubtaskLine } from '../components/Subtasks';
 import { TaskLine } from '../components/TaskCells';
 import { Dot, EmptyState, ProgressBar } from '../components/ui';
 import { toneOf } from '../lib/colors';
@@ -20,6 +21,7 @@ import {
 } from '../lib/dates';
 import { finishedPerWeek, needsAttention } from '../lib/insights';
 import { byOrder, isDone, priorityRank, projectProgress, routineAppliesOn, statusOf } from '../lib/logic';
+import { dueDatesOf, dueSubtasks } from '../lib/subtasks';
 import { hrefOf } from '../router';
 import { useDb, useMe } from '../state';
 
@@ -37,7 +39,7 @@ export function HomePage() {
 
   const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
   const open = db.tasks.filter((t) => !archived.has(t.projectId) && !isDone(settings, t));
-  const overdue = open.filter((t) => t.dueDate !== null && t.dueDate < today);
+  const overdue = open.filter((t) => dueDatesOf(t).some((date) => date < today));
   const activeProjects = db.projects
     .filter((p) => p.status === 'active')
     .sort((a, b) => Number(b.favorite) - Number(a.favorite) || byOrder(a, b));
@@ -111,12 +113,9 @@ export function HomePage() {
   const rest = ranked.slice(MAX_PROJECT_BARS).reduce((sum, [, minutes]) => sum + minutes, 0);
   if (rest > 0) projectBars.push({ key: 'other', text: 'Other projects', value: rest, label: <span>Other projects</span> });
 
-  const dueSoon = open
-    .filter((t) => t.dueDate !== null && t.dueDate <= addDays(today, 7))
-    .sort(
-      (a, b) =>
-        a.dueDate!.localeCompare(b.dueDate!) || priorityRank(settings, a.priorityId) - priorityRank(settings, b.priorityId),
-    )
+  const dueSoon = [...open.flatMap((task) => (task.dueDate ? [{ task, subtask: null, dueDate: task.dueDate }] : [])), ...dueSubtasks(open, settings)]
+    .filter((d) => d.dueDate <= addDays(today, 7))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || priorityRank(settings, a.task.priorityId) - priorityRank(settings, b.task.priorityId))
     .slice(0, 8);
 
   const plannedToday = db.tasks.filter((t) => t.plannedFor === today);
@@ -332,9 +331,9 @@ export function HomePage() {
           </header>
           {dueSoon.length ? (
             <div className="task-list">
-              {dueSoon.map((t) => (
-                <TaskLine key={t.id} task={t} />
-              ))}
+              {dueSoon.map(({ task, subtask }) =>
+                subtask ? <SubtaskLine key={`${task.id}/${subtask.id}`} task={task} subtask={subtask} /> : <TaskLine key={task.id} task={task} />,
+              )}
             </div>
           ) : (
             <p className="muted small">Nothing due in the next week.</p>

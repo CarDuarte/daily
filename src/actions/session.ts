@@ -8,8 +8,12 @@ import { confirmDialog, errorMessage, toast } from './feedback';
 import { forgetHistory, startDay, watchDays } from './store';
 
 let started = false;
+let booting: Promise<void> | null = null;
 
-export async function boot() {
+/** Once at a time: in development React starts the app twice, and one would cancel the other's requests. */
+export const boot = () => (booting ??= start().finally(() => (booting = null)));
+
+async function start() {
   if (!started) {
     started = true;
     listen();

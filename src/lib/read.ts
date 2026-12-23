@@ -12,6 +12,7 @@ import {
   noticeDefaults,
   projectDefaults,
   routineDefaults,
+  subtaskDefaults,
   taskDefaults,
 } from './logic';
 
@@ -90,7 +91,7 @@ function readRepeat(value: unknown): Repeat | null {
 }
 
 const readSubtasks = (value: unknown): Subtask[] =>
-  list<Partial<Subtask>>(value).flatMap((s) => (isObject(s) && isText(s.id) && isText(s.title) ? [{ ...s, id: s.id, title: s.title, done: s.done === true }] : []));
+  list<RawRecord>(value).flatMap((s) => (isObject(s) && isText(s.id) && isText(s.title) ? [fill(subtaskDefaults(), s) as unknown as Subtask] : []));
 
 const readFiles = (value: unknown): TaskFile[] =>
   list<Partial<TaskFile>>(value).flatMap((f) =>

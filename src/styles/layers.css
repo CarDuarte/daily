@@ -431,13 +431,16 @@
 .subtasks {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  container: subtasks / inline-size;
 }
 
+/* Stop, name, status, due date. Fixed columns, so statuses and dates line up from row to row. */
 .subtask {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) 132px 104px 28px;
   align-items: center;
-  gap: 10px;
+  column-gap: 8px;
   min-height: 38px;
   padding: 0 4px;
   border-radius: var(--radius-sm);
@@ -470,12 +473,127 @@
   background: var(--surface-2);
 }
 
-.subtask-title {
-  flex: 1;
+.subtask .subtask-title {
+  justify-self: start;
+  margin-left: -2px;
 }
 
-.subtask.is-done .subtask-title {
+.subtask .inline-input {
+  justify-self: stretch;
+}
+
+.subtask .label-cell {
+  height: 28px;
+}
+
+.subtask .date-btn-label {
+  width: 100%;
+  height: 28px;
+  text-align: left;
+}
+
+.subtask .date-btn {
+  width: 100%;
+}
+
+.subtask .date-clear {
+  position: absolute;
+  right: 4px;
+}
+
+/* "Not started" is where every subtask begins, so only what is going on gets a background. */
+.subtask .label-cell.todo:not(:hover, [aria-expanded='true']),
+.subtask.is-done .label-cell:not(:hover, [aria-expanded='true']) {
+  background: transparent;
+}
+
+.subtask .label-cell.todo {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.subtask.is-done :is(.subtask-title, .label-cell, .date-btn-label) {
   color: var(--ink-3);
+  font-weight: 400;
+}
+
+.subtask.is-done:not(:hover, :focus-within) .date-btn.empty {
+  opacity: 0;
+}
+
+/* Where you came for, when a list on another page led here. */
+.subtask.wanted {
+  animation: wanted 2s var(--ease);
+}
+
+@keyframes wanted {
+  from,
+  40% {
+    background: var(--accent-soft);
+  }
+}
+
+/* On a phone the status and the date go under the name. */
+@container subtasks (max-width: 480px) {
+  .subtask {
+    grid-template-columns: 17px 138px minmax(0, 1fr) auto;
+    grid-template-rows: minmax(44px, auto);
+    padding-bottom: 12px;
+  }
+
+  .subtask:first-child::before {
+    top: 22px;
+  }
+
+  /* A long name takes more lines; the stop and the button stay at its first one. */
+  .subtask > .check-circle {
+    align-self: start;
+    margin-top: 13px;
+  }
+
+  .subtask > .icon-btn {
+    grid-area: 1 / 4;
+    align-self: start;
+    margin-top: 4px;
+  }
+
+  .subtasks .subtask > .subtask-title {
+    grid-column: 2 / 4;
+    padding-block: 10px;
+    margin-block: 0;
+  }
+
+  .subtask > .label-cell {
+    grid-area: 2 / 2;
+    justify-self: start;
+    width: auto;
+    max-width: 100%;
+    margin-left: -10px;
+  }
+
+  .subtask > .date-btn {
+    grid-area: 2 / 3;
+    width: auto;
+    justify-self: start;
+  }
+
+  .subtask .date-btn-label {
+    width: auto;
+  }
+
+  .subtask .date-clear {
+    position: relative;
+    right: auto;
+  }
+
+  /* A finished one only needs its name. */
+  .subtask.is-done {
+    padding-bottom: 0;
+  }
+
+  .subtask.is-done > :is(.label-cell, .date-btn) {
+    display: none;
+  }
 }
 
 .subtask-add {

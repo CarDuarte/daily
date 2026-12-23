@@ -9,6 +9,7 @@ import { deliver } from './effects';
 import { newId, stableId } from './ids';
 import { isDone } from './logic';
 import { isMine, personOf } from './people';
+import { countWork, dueSubtasks } from './subtasks';
 import { applyChanges, fromServer, recordOf, toStore } from './wire';
 
 /** Everything the day changes for one person, or null when there is nothing (left) to do. */
@@ -28,23 +29,30 @@ export function newDay(db: DB, context: Context): Changes | null {
   return changes.put.length || changes.notify?.length ? changes : null;
 }
 
-/** One notification a day about your tasks that are due, or that became overdue since yesterday. */
+/** One notification a day about your tasks and their subtasks that are due, or became overdue since yesterday. */
 export function dueReminder(db: DB, { me, today, now, accounts }: Context): Notice | null {
   const id = stableId('due', today);
   if (db.inbox.some((n) => n.id === id) || (accounts && !personOf(db.settings, me))) return null;
   const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
   const yesterday = addDays(today, -1);
-  const mine = db.tasks.filter((t) => t.dueDate && !isDone(db.settings, t) && !archived.has(t.projectId) && isMine(db.settings, t, me));
-  const due = mine.filter((t) => t.dueDate === today);
-  const late = mine.filter((t) => t.dueDate === yesterday);
+  const mine = db.tasks.filter((t) => !isDone(db.settings, t) && !archived.has(t.projectId) && isMine(db.settings, t, me));
+  const work = [
+    ...mine.map((task) => ({ task, name: `“${task.title}”`, dueDate: task.dueDate, part: false })),
+    ...dueSubtasks(mine, db.settings).map(({ task, subtask, dueDate }) => ({ task, name: `“${subtask.title}” in “${task.title}”`, dueDate, part: true })),
+  ];
+  const due = work.filter((w) => w.dueDate === today);
+  const late = work.filter((w) => w.dueDate === yesterday);
   const all = [...due, ...late];
   if (!all.length) return null;
-  const count = (n: number, one: string, many: string) => (n === 0 ? [] : [n === 1 ? `1 task ${one}` : `${n} tasks ${many}`]);
+  const count = (list: typeof work, one: string, many: string) => {
+    const parts = list.filter((w) => w.part).length;
+    return list.length ? [`${countWork(list.length - parts, parts)} ${list.length === 1 ? one : many}`] : [];
+  };
   const text =
     all.length === 1
-      ? `“${all[0].title}” ${due.length ? 'is due today' : 'was due yesterday'}`
-      : [...count(due.length, 'is due today', 'are due today'), ...count(late.length, 'was due yesterday', 'were due yesterday')].join(', ');
-  const taskId = all.length === 1 ? all[0].id : null;
+      ? `${all[0].name} ${due.length ? 'is due today' : 'was due yesterday'}`
+      : [...count(due, 'is due today', 'are due today'), ...count(late, 'was due yesterday', 'were due yesterday')].join(', ');
+  const taskId = all.length === 1 ? all[0].task.id : null;
   return { id, kind: 'due', text, at: now, taskId, projectId: null, from: null, read: false };
 }
 

@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ListChecks, Maximize2, Paperclip, Repeat, StickyNote, Sun } from 'lucide-react';
+import { CalendarClock, ListChecks, Maximize2, Paperclip, Repeat, StickyNote, Sun } from 'lucide-react';
 import { openTask, setTaskDone, updateTask } from '../actions';
 import { fillOf, toneOf } from '../lib/colors';
-import { formatRelative, todayKey } from '../lib/dates';
+import { formatRelative, formatRelativeInline, todayKey } from '../lib/dates';
 import { describeRepeat } from '../lib/repeat';
 import { effectiveProgress, isDone, ownerOf, priorityOf, priorityRank, statusOf } from '../lib/logic';
 import { hrefOf } from '../router';
@@ -24,10 +24,10 @@ import {
   useAnchor,
 } from './ui';
 
-export function dueTone(task: Task, done: boolean, today = todayKey()): 'overdue' | 'today' | null {
-  if (!task.dueDate || done) return null;
-  if (task.dueDate < today) return 'overdue';
-  return task.dueDate === today ? 'today' : null;
+export function dueTone({ dueDate }: { dueDate: string | null }, done: boolean, today = todayKey()): 'overdue' | 'today' | null {
+  if (!dueDate || done) return null;
+  if (dueDate < today) return 'overdue';
+  return dueDate === today ? 'today' : null;
 }
 
 export function StatusCell({ task }: { task: Task }) {
@@ -156,15 +156,10 @@ export function DateCell({ task, field }: { task: Task; field: 'startDate' | 'du
 }
 
 export function TaskBadges({ task }: { task: Task }) {
-  const subDone = task.subtasks.filter((s) => s.done).length;
+  const { settings } = useDb();
   return (
     <span className="badges">
-      {task.subtasks.length > 0 && (
-        <span className="badge" title="Subtasks done">
-          <ListChecks size={13} aria-hidden="true" />
-          {subDone}/{task.subtasks.length}
-        </span>
-      )}
+      {task.subtasks.length > 0 && <SubtasksBadge task={task} done={isDone(settings, task)} />}
       {task.notes.trim() && (
         <span className="badge badge-notes" title="Has notes">
           <StickyNote size={13} aria-label="Has notes" />
@@ -186,6 +181,20 @@ export function TaskBadges({ task }: { task: Task }) {
           <Sun size={13} aria-label="Planned for today" />
         </span>
       )}
+    </span>
+  );
+}
+
+/** How many subtasks are done. Their dates only show here once one of them is due. */
+function SubtasksBadge({ task: { subtasks }, done }: { task: Task; done: boolean }) {
+  const finished = subtasks.filter((s) => s.done).length;
+  const next = done ? undefined : subtasks.flatMap((s) => (s.dueDate && !s.done ? [s.dueDate] : [])).sort()[0];
+  const tone = dueTone({ dueDate: next ?? null }, done);
+  const summary = `${finished} of ${subtasks.length} subtasks done${next ? `, next one due ${formatRelativeInline(next)}` : ''}`;
+  return (
+    <span className={`badge${tone ? ` tone-${tone}` : ''}`} title={summary}>
+      {tone ? <CalendarClock size={13} aria-label={tone === 'overdue' ? 'Subtask overdue' : 'Subtask due today'} /> : <ListChecks size={13} aria-hidden="true" />}
+      {finished}/{subtasks.length}
     </span>
   );
 }

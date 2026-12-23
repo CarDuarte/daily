@@ -52,7 +52,7 @@ describe('wire format', () => {
   });
 
   it('gives values nobody can use their default, so one odd record doesn’t break everyone’s screen', () => {
-    const odd = { id: 'x', projectId: 'p', groupId: 'g', title: null, tags: ['ok', 5, null], subtasks: [null, { id: 's', title: 'Fine' }, 'no'], dueDate: 'soon', progress: '50', updatedAt: 'whenever' };
+    const odd = { id: 'x', projectId: 'p', groupId: 'g', title: null, tags: ['ok', 5, null], subtasks: [null, { id: 's', title: 'Fine', done: 'yes', statusId: {}, dueDate: 'soon' }, 'no'], dueDate: 'soon', progress: '50', updatedAt: 'whenever' };
     const rule = (id: string, extra: object) => ({ id, ...automationDefaults(), createdAt: 'x', updatedAt: 'x', ...extra }) as unknown as RawRecord;
     const db = fromServer({
       meta: [{ id: 'settings' }],
@@ -66,7 +66,7 @@ describe('wire format', () => {
         rule('odd condition', { if: [{ field: 'status' }] }),
       ],
     })!;
-    expect(db.tasks[0]).toMatchObject({ title: 'New task', tags: ['ok'], subtasks: [{ id: 's', title: 'Fine', done: false }], dueDate: null, progress: 0 });
+    expect(db.tasks[0]).toMatchObject({ title: 'New task', tags: ['ok'], subtasks: [{ id: 's', title: 'Fine', done: false, statusId: null, dueDate: null }], dueDate: null, progress: 0 });
     expect(Number.isNaN(Date.parse(db.tasks[0].updatedAt))).toBe(false);
     expect(db.projects[0]).toMatchObject({ name: projectDefaults().name, icon: projectDefaults().icon, members: null, checks: {} });
     expect(db.automations.map((a) => a.enabled)).toEqual([true, false, false, false, false]);

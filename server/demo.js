@@ -32,6 +32,13 @@ const NOTES = [
   'Waiting on access. Asked twice so far.',
 ];
 
+const STEPS = [
+  ['Ask who uses it', 'Take a copy', 'Make the change', 'Tell everyone'],
+  ['Get a quote', 'Agree on a date', 'Order the parts', 'Install and test'],
+  ['Write a first draft', 'Ask for comments', 'Publish it'],
+  ['List what is there', 'Remove what nobody needs', 'Go through it with the team'],
+];
+
 const DEMO_PASSWORD = 'just trying daily';
 
 /** One person's data in a folder, started over each time. */
@@ -136,7 +143,12 @@ export function demoCollections(now = new Date()) {
         tags: [...new Set([pick(p.tags), ...(chance(0.4) ? [pick(p.tags)] : []), ...(chance(0.08) ? ['quick win'] : [])])],
         notes: pick(NOTES),
         subtasks: chance(0.2)
-          ? ['Ask who uses it', 'Take a copy', 'Make the change', 'Tell everyone'].map((t, i) => ({ id: `s${i}`, title: t, done: statusId === 'done' || i < 1 }))
+          ? STEPS[ti % STEPS.length].map((step, i) => {
+              const done = statusId === 'done' || i < 1;
+              const started = i === 1 && statusId !== 'todo';
+              const dated = statusId !== 'done' && ti % 3 > 0 && i < 3;
+              return { id: `s${i}`, title: step, done, statusId: done ? 'done' : started ? statusId : null, dueDate: dated ? day(((ti * 7 + pi * 3) % 13) - 5 + i * 3) : null };
+            })
           : [],
         order: ti,
         completedAt: finished === null ? null : at(finished, 15),

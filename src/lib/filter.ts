@@ -3,6 +3,7 @@
 import type { Settings, Task } from '../types';
 import { addDays, diffDays, isoToKey, todayKey } from './dates';
 import { isDone, priorityRank, statusOf } from './logic';
+import { dueDatesOf } from './subtasks';
 
 export type Facet = 'status' | 'priority' | 'owner' | 'tag' | 'project';
 export type Due = 'overdue' | 'today' | 'week' | 'none';
@@ -12,6 +13,7 @@ export interface Filter {
   text: string;
   /** Any of the chosen values will do; NONE stands for "not set". */
   picked: Record<Facet, string[]>;
+  /** When the task or one of its subtasks is due; 'none' is about the task alone. */
   due: Due | null;
   /** Only unfinished tasks nothing happened on for this many days. */
   idle: number | null;
@@ -78,12 +80,11 @@ export function matcher(filter: Filter, settings: Settings, today = todayKey()):
     if (!fits(project, task.projectId)) return false;
     if (tag.length && !(task.tags.length ? task.tags.some((t) => tag.includes(t)) : tag.includes(NONE))) return false;
     const open = !isDone(settings, task);
-    if (filter.due) {
-      const { dueDate } = task;
-      if (filter.due === 'none' ? dueDate : !dueDate || !open) return false;
-      if (filter.due === 'overdue' && dueDate! >= today) return false;
-      if (filter.due === 'today' && dueDate !== today) return false;
-      if (filter.due === 'week' && (dueDate! < today || dueDate! > addDays(today, 7))) return false;
+    if (filter.due === 'none' && task.dueDate) return false;
+    if (filter.due && filter.due !== 'none') {
+      const { due } = filter;
+      const fitsDay = (date: string) => (due === 'overdue' ? date < today : date >= today && date <= (due === 'today' ? today : addDays(today, 7)));
+      if (!open || !dueDatesOf(task).some(fitsDay)) return false;
     }
     if (filter.idle && (!open || diffDays(today, isoToKey(task.updatedAt)) < filter.idle)) return false;
     if (!words.length) return true;

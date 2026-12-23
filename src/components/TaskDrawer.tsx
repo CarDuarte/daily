@@ -15,15 +15,15 @@ import {
 } from '../actions';
 import { fillOf, toneOf } from '../lib/colors';
 import { formatDate, formatMinutes, formatTimestamp, todayKey } from '../lib/dates';
-import { newId } from '../lib/ids';
 import { linksIn } from '../lib/insights';
 import { byOrder, effectiveProgress, isDone, ownerOf, priorityOf, priorityRank, statusOf } from '../lib/logic';
 import { describeRepeat, repeatFrom } from '../lib/repeat';
 import { hrefOf } from '../router';
 import { openTaskAtom, sessionAtom, useAtom, useDb } from '../state';
-import type { Repeat, Subtask, Task } from '../types';
+import type { Repeat, Task } from '../types';
 import { FilesSection, useFileDrop } from './Files';
 import { TagSuggestions } from './Selection';
+import { SubtasksSection } from './Subtasks';
 import { dueTone } from './TaskCells';
 import {
   AutoSaveText,
@@ -84,7 +84,6 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
     .filter((a) => a.taskId === task.id)
     .sort((a, b) => b.date.localeCompare(a.date) || (b.startTime ?? '').localeCompare(a.startTime ?? ''));
   const loggedMinutes = logged.reduce((sum, a) => sum + a.minutes, 0);
-  const subDone = task.subtasks.filter((s) => s.done).length;
   const statusPicker = useAnchor();
   const priorityPicker = useAnchor();
   const ownerPicker = useAnchor();
@@ -280,17 +279,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
 
         <FilesSection task={task} project={project} />
 
-        <section className="drawer-section">
-          <h3>
-            Subtasks{' '}
-            {task.subtasks.length > 0 && (
-              <span className="count">
-                {subDone}/{task.subtasks.length}
-              </span>
-            )}
-          </h3>
-          <Subtasks task={task} />
-        </section>
+        <SubtasksSection task={task} />
 
         <section className="drawer-section">
           <h3>Planning</h3>
@@ -426,69 +415,6 @@ function RepeatSelect({ task }: { task: Task }) {
         </option>
       ))}
     </select>
-  );
-}
-
-function Subtasks({ task }: { task: Task }) {
-  const [draft, setDraft] = useState('');
-  // Checking subtasks drives the progress bar; adding, renaming and removing them doesn't.
-  const save = (subtasks: Subtask[], recompute: boolean) => {
-    if (recompute && subtasks.length) {
-      const progress = Math.round((subtasks.filter((s) => s.done).length / subtasks.length) * 100);
-      updateTask(task.id, { subtasks, progress });
-    } else {
-      updateTask(task.id, { subtasks });
-    }
-  };
-  const add = () => {
-    const title = draft.trim();
-    if (!title) return;
-    save([...task.subtasks, { id: newId(), title, done: false }], false);
-    setDraft('');
-  };
-  return (
-    <div className="subtasks">
-      {task.subtasks.map((s) => (
-        <div key={s.id} className={`subtask${s.done ? ' is-done' : ''}`}>
-          <CheckCircle
-            size="sm"
-            checked={s.done}
-            onChange={(done) => save(task.subtasks.map((x) => (x.id === s.id ? { ...x, done } : x)), true)}
-            label={s.done ? `Uncheck ${s.title}` : `Check ${s.title}`}
-          />
-          <InlineText
-            value={s.title}
-            onSave={(title) => save(task.subtasks.map((x) => (x.id === s.id ? { ...x, title } : x)), false)}
-            className="subtask-title"
-            label="subtask"
-          />
-          <button
-            type="button"
-            className="icon-btn sm reveal"
-            onClick={() => save(task.subtasks.filter((x) => x.id !== s.id), false)}
-            aria-label={`Delete subtask ${s.title}`}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      ))}
-      <label className="subtask-add">
-        <Plus size={14} aria-hidden="true" />
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              add();
-            }
-          }}
-          onBlur={add}
-          placeholder="Add a subtask"
-          aria-label="Add a subtask"
-        />
-      </label>
-    </div>
   );
 }
 

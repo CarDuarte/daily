@@ -5,7 +5,7 @@
 import type { Action, Automation, Changes, Condition, DB, Notice, Project, Put, Task, Trigger } from '../types';
 import { addDays, diffDays, formatDate, fromKey, isoToKey, WEEKDAY_NAMES } from './dates';
 import { stableId } from './ids';
-import { applyTaskRules, byOrder, clip, isDone, nextOrder, ownerOf, priorityOf, statusOf, taskDefaults } from './logic';
+import { applyTaskRules, byOrder, clip, isDone, nextOrder, ownerOf, priorityOf, statusOf, subtaskDefaults, taskDefaults } from './logic';
 
 export interface Context {
   /** The account whose change this is, and what to call them in notifications. */
@@ -133,7 +133,7 @@ function patchFor(action: Action, task: Task, draft: Draft): Partial<Task> | nul
     }
     case 'subtasks': {
       const known = new Set(task.subtasks.map((s) => s.title));
-      const added = action.titles.filter((title) => !known.has(title)).map((title) => ({ id: draft.context.newId(), title, done: false }));
+      const added = action.titles.filter((title) => !known.has(title)).map((title) => ({ ...subtaskDefaults(), id: draft.context.newId(), title }));
       return added.length ? { subtasks: [...task.subtasks, ...added] } : null;
     }
     default:

@@ -10,6 +10,7 @@ import type {
   Routine,
   Settings,
   StatusKind,
+  Subtask,
   Task,
   User,
 } from '../types';
@@ -80,6 +81,10 @@ export function taskDefaults(settings: Settings): Omit<Task, 'id' | 'projectId' 
     order: 0,
     completedAt: null,
   };
+}
+
+export function subtaskDefaults(): Omit<Subtask, 'id' | 'title'> {
+  return { done: false, statusId: null, dueDate: null };
 }
 
 export function activityDefaults(): Omit<Activity, 'id' | 'date' | 'createdAt' | 'updatedAt'> {
@@ -320,11 +325,11 @@ export function buildSeed(today: string, user?: User | null): DB {
       statusId: 'working',
       priorityId: 'medium',
       progress: 33,
-      notes: 'Every task has notes, subtasks, dates, tags and a time log. Checking subtasks moves the progress bar.',
+      notes: 'Every task has notes, subtasks, dates, tags and a time log. Subtasks have their own status and due date, and checking them moves the progress bar.',
       subtasks: [
-        { id: 'seed-s1', title: 'Open the task', done: true },
-        { id: 'seed-s2', title: 'Check a subtask', done: false },
-        { id: 'seed-s3', title: 'Watch the progress change', done: false },
+        { ...subtaskDefaults(), id: 'seed-s1', title: 'Open the task', done: true },
+        { ...subtaskDefaults(), id: 'seed-s2', title: 'Check a subtask' },
+        { ...subtaskDefaults(), id: 'seed-s3', title: 'Watch the progress change' },
       ],
     }),
     task('seed-t4', 'seed-tour-first', 3, 'Tick the circle to mark a task done', { priorityId: 'low' }),

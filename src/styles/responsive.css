@@ -698,6 +698,26 @@
     min-height: 46px;
   }
 
+  .subtask .label-cell,
+  .subtask .date-btn-label {
+    position: relative;
+  }
+
+  .subtask .label-cell::after,
+  .subtask .date-btn-label::after {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+  }
+
+  /* Below the name they reach further down, so the name keeps its own room. */
+  @container subtasks (max-width: 480px) {
+    .subtask .label-cell::after,
+    .subtask .date-btn-label::after {
+      inset: -3px 0 -13px;
+    }
+  }
+
   .subtask-add input,
   .add-cell input,
   .quick-add-form input {

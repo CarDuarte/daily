@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DB, Task } from '../types';
 import { matcher, readFilter } from './filter';
 import { finishedPerWeek, linksIn, needsAttention, suggestForToday } from './insights';
-import { buildSeed, projectDefaults, taskDefaults } from './logic';
+import { buildSeed, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
 import { buildReport, rangeOf, toHtml, toMarkdown } from './report';
 
 const TODAY = '2026-11-03'; // a Tuesday
@@ -65,6 +65,21 @@ describe('what needs attention', () => {
     const open = db.tasks.filter((t) => t.statusId !== 'done');
     for (const { query, count } of found) expect(open.filter(matcher(readFilter(query), db.settings, TODAY))).toHaveLength(count);
     expect(needsAttention(setup([{}]), TODAY)).toEqual([]);
+  });
+
+  it('says when it is a subtask that is overdue', () => {
+    const late = { subtasks: [{ ...subtaskDefaults(), id: 's', title: 'S', dueDate: '2026-11-01' }] };
+    const overdue = (...tasks: Partial<Task>[]) => {
+      const db = setup(tasks);
+      const [first] = needsAttention(db, TODAY);
+      expect(db.tasks.filter(matcher(readFilter(first.query), db.settings, TODAY))).toHaveLength(first.count);
+      return first.text;
+    };
+    expect(overdue(late)).toBe('1 task has an overdue subtask');
+    expect(overdue(late, late)).toBe('2 tasks have overdue subtasks');
+    expect(overdue({ dueDate: '2026-11-01' }, late)).toBe('2 tasks are overdue or have an overdue subtask');
+    expect(overdue({ ...late, dueDate: '2026-11-02' })).toBe('1 task is overdue');
+    expect(needsAttention(setup([{ ...late, projectId: 'old' }]), TODAY)).toEqual([]);
   });
 
   it('counts finished tasks per week', () => {

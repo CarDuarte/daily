@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DB, Task } from '../types';
 import { comparator, isFiltering, matcher, readFilter, readSort, setParam, writeFilter } from './filter';
-import { buildSeed, taskDefaults } from './logic';
+import { buildSeed, subtaskDefaults, taskDefaults } from './logic';
 import { search } from './search';
 
 const TODAY = '2026-11-03';
@@ -38,6 +38,21 @@ describe('filters', () => {
     ['q=missing', []],
   ])('"%s" shows %j', (query, expected) => {
     expect(show(query)).toEqual(expected);
+  });
+
+  it('go by the dates of subtasks too, except those that are done', () => {
+    const step = (id: string, dueDate: string, done = false) => ({ ...subtaskDefaults(), id, title: id, dueDate, done });
+    const some = [
+      task('late step', { dueDate: '2026-11-30', subtasks: [step('a', '2026-11-02'), step('b', '2026-11-06')] }),
+      task('step today', { subtasks: [step('a', TODAY)] }),
+      task('step done', { subtasks: [step('a', '2026-11-02', true)] }),
+      task('done', { statusId: 'done', subtasks: [step('a', '2026-11-02')] }),
+    ];
+    const shown = (due: string) => some.filter(matcher(readFilter(`due=${due}`), settings, TODAY)).map((t) => t.id);
+    expect(shown('overdue')).toEqual(['late step']);
+    expect(shown('today')).toEqual(['step today']);
+    expect(shown('week')).toEqual(['late step', 'step today']);
+    expect(shown('none')).toEqual(['step today', 'step done', 'done']);
   });
 
   it('survive the way into the address and back, next to other settings', () => {

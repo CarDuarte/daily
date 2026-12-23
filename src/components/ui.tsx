@@ -607,7 +607,7 @@ export function DateButton({
         onChange={(e) => onChange(e.target.value || null)}
       />
       {clearable && value && (
-        <button type="button" className="date-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={() => onChange(null)}>
+        <button type="button" className="date-clear" aria-label={`Clear ${label[0].toLowerCase()}${label.slice(1)}`} onClick={() => onChange(null)}>
           <X size={12} />
         </button>
       )}

@@ -4,6 +4,7 @@ import type { DB, Settings, Task } from '../types';
 import { addDays, diffDays, formatMinutes, formatRelativeInline, fromKey, isoToKey, startOfWeek } from './dates';
 import { isDone, kindOf, priorityOf, priorityRank } from './logic';
 import { isMine } from './people';
+import { dueDatesOf } from './subtasks';
 
 export interface Suggestion {
   task: Task;
@@ -66,14 +67,22 @@ export function needsAttention(db: DB, today: string): Attention[] {
   const query = (parts: Record<string, string | string[]>) =>
     new URLSearchParams(Object.entries(parts).flatMap(([name, value]) => [value].flat().map((v) => [name, v]))).toString();
 
-  const overdue = open.filter((t) => t.dueDate && t.dueDate < today).length;
+  const late = open.filter((t) => dueDatesOf(t).some((date) => date < today));
+  const overdue = late.length;
+  const themselves = late.filter((t) => t.dueDate && t.dueDate < today).length;
+  const lateText =
+    themselves === overdue
+      ? many(overdue, 'is overdue', 'are overdue')
+      : themselves === 0
+        ? many(overdue, 'has an overdue subtask', 'have overdue subtasks')
+        : `${overdue} tasks are overdue or have an overdue subtask`;
   const blocked = open.filter((t) => stuck.includes(t.statusId)).length;
   const forgotten = open.filter((t) => started.includes(t.statusId) && diffDays(today, isoToKey(t.updatedAt)) >= IDLE_DAYS).length;
   const unowned = settings.people.length
     ? open.filter((t) => t.priorityId && important.includes(t.priorityId) && (!t.ownerId || !knownOwner.has(t.ownerId))).length
     : 0;
   return [
-    { key: 'overdue', count: overdue, text: many(overdue, 'is overdue', 'are overdue'), query: query({ due: 'overdue' }) },
+    { key: 'overdue', count: overdue, text: lateText, query: query({ due: 'overdue' }) },
     { key: 'stuck', count: blocked, text: many(blocked, 'is stuck', 'are stuck'), query: query({ status: stuck }) },
     {
       key: 'forgotten',

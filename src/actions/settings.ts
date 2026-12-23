@@ -5,8 +5,9 @@ import { CATEGORICAL } from '../lib/colors';
 import { addDays, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
 import { automationDefaults, defaultStatusId, nextOrder } from '../lib/logic';
+import { subtaskStatus, withStatus } from '../lib/subtasks';
 import { labelsOf, prefsOf } from '../lib/wire';
-import type { Account, Automation, Changes, Label, SavedView, Settings } from '../types';
+import type { Account, Automation, Changes, Label, SavedView, Settings, Subtask } from '../types';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
 import { updateTasks } from './tasks';
 
@@ -26,18 +27,23 @@ export function updateSettings(next: Settings, label = 'change settings'): Step 
   const personIds = new Set(next.people.map((p) => p.id));
   const fallback = defaultStatusId(next);
   const stamp = now();
+  /** Subtasks go along when their status starts to count as done, or no longer does. */
+  const follow = (s: Subtask) => (s.statusId && statusIds.has(s.statusId) && subtaskStatus(d.settings, s).id === s.statusId ? withStatus(next, s, s.statusId) : s);
   const puts = settingsPuts(d.settings, next);
   for (const t of d.tasks) {
     const statusGone = !statusIds.has(t.statusId);
     const priorityGone = t.priorityId !== null && !priorityIds.has(t.priorityId);
     const ownerGone = t.ownerId !== null && !personIds.has(t.ownerId);
-    if (!statusGone && !priorityGone && !ownerGone) continue;
+    const subtasks = t.subtasks.map(follow);
+    const subtasksMoved = subtasks.some((s, i) => s.done !== t.subtasks[i].done);
+    if (!statusGone && !priorityGone && !ownerGone && !subtasksMoved) continue;
     puts.push(
       put('tasks', {
         ...t,
         statusId: statusGone ? fallback : t.statusId,
         priorityId: priorityGone ? null : t.priorityId,
         ownerId: ownerGone ? null : t.ownerId,
+        subtasks,
         updatedAt: stamp,
       }),
     );

@@ -17,6 +17,7 @@ import {
 import { CapturedTokens, fieldsOf, useCapture, useQuickProject } from '../components/QuickAdd';
 import { BarList } from '../components/Charts';
 import { RoutinesDialog } from '../components/Dialogs';
+import { SubtaskLine } from '../components/Subtasks';
 import { ProjectChip, TaskLine } from '../components/TaskCells';
 import { AutoSaveText, CheckCircle, Dot, EmptyState, Popover, ProgressBar, useAnchor, useLocalState } from '../components/ui';
 import { fillOf } from '../lib/colors';
@@ -34,6 +35,7 @@ import {
 import { suggestForToday } from '../lib/insights';
 import { byOrder, isDone, priorityRank, routineAppliesOn, routineStreak } from '../lib/logic';
 import { isMine } from '../lib/people';
+import { type DueSubtask, dueSubtasks } from '../lib/subtasks';
 import { navigate } from '../router';
 import { useDb, useMe } from '../state';
 import type { Task } from '../types';
@@ -137,11 +139,15 @@ function PlanCard({ date }: { date: string }) {
 
   const planned = db.tasks.filter((t) => t.plannedFor === date).sort(byPlan);
   const plannedIds = new Set(planned.map((t) => t.id));
-  const open = (t: Task) => !plannedIds.has(t.id) && !isDone(settings, t) && !archived.has(t.projectId) && isMine(settings, t, me.id);
+  const mine = (t: Task) => !isDone(settings, t) && !archived.has(t.projectId) && isMine(settings, t, me.id);
+  const open = (t: Task) => !plannedIds.has(t.id) && mine(t);
   const left = isToday ? db.tasks.filter((t) => !isDone(settings, t) && t.plannedFor !== null && t.plannedFor < date).sort(byPlan) : [];
   const leftIds = new Set(left.map((t) => t.id));
   const overdue = isToday ? db.tasks.filter((t) => open(t) && !leftIds.has(t.id) && t.dueDate !== null && t.dueDate < date).sort(byPlan) : [];
   const due = db.tasks.filter((t) => open(t) && !leftIds.has(t.id) && t.dueDate === date).sort(byPlan);
+  const subtasks = dueSubtasks(db.tasks.filter(mine), settings).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const overdueSubtasks = isToday ? subtasks.filter((s) => s.dueDate < date) : [];
+  const subtasksDue = subtasks.filter((s) => s.dueDate === date);
   const suggested = isToday ? suggestForToday(db, me.id, date) : [];
   const finished = db.tasks.filter((t) => !plannedIds.has(t.id) && completedOn(t, settings, date) && isMine(settings, t, me.id));
   const estimated = planned.filter((t) => !isDone(settings, t)).reduce((sum, t) => sum + (t.estimateHours ?? 0) * 60, 0);
@@ -207,8 +213,8 @@ function PlanCard({ date }: { date: string }) {
           }
         />
       )}
-      {overdue.length > 0 && <TaskGroup title="Overdue" tone="overdue" tasks={overdue} date={date} />}
-      {due.length > 0 && <TaskGroup title={isToday ? 'Due today' : 'Due this day'} tasks={due} date={date} />}
+      {overdue.length + overdueSubtasks.length > 0 && <TaskGroup title="Overdue" tone="overdue" tasks={overdue} subtasks={overdueSubtasks} date={date} />}
+      {due.length + subtasksDue.length > 0 && <TaskGroup title={isToday ? 'Due today' : 'Due this day'} tasks={due} subtasks={subtasksDue} date={date} />}
       {suggested.length > 0 && (
         <div className="task-group suggestions">
           <h3 className="sub-head">
@@ -237,6 +243,7 @@ function PlanCard({ date }: { date: string }) {
 function TaskGroup({
   title,
   tasks,
+  subtasks = [],
   date,
   tone,
   canPlan = true,
@@ -244,6 +251,7 @@ function TaskGroup({
 }: {
   title: string;
   tasks: Task[];
+  subtasks?: DueSubtask[];
   date: string;
   tone?: 'overdue';
   canPlan?: boolean;
@@ -252,7 +260,7 @@ function TaskGroup({
   return (
     <div className="task-group">
       <h3 className={`sub-head${tone ? ` tone-${tone}` : ''}`}>
-        {title} <span className="count">{tasks.length}</span>
+        {title} <span className="count">{tasks.length + subtasks.length}</span>
         {action}
       </h3>
       <div className="task-list">
@@ -268,6 +276,9 @@ function TaskGroup({
               ) : undefined
             }
           />
+        ))}
+        {subtasks.map(({ task, subtask }) => (
+          <SubtaskLine key={`${task.id}/${subtask.id}`} task={task} subtask={subtask} />
         ))}
       </div>
     </div>

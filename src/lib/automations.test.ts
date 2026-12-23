@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Automation, Changes, DB, Notice, Project, Task } from '../types';
+import type { Automation, Changes, DB, Notice, Project, Subtask, Task } from '../types';
 import { type Context, describeAutomation, occursOn, runOnChanges, runOnDates, sentence } from './automations';
 import { withEffects } from './effects';
-import { automationDefaults, buildSeed, groupDefaults, projectDefaults, taskDefaults } from './logic';
+import { automationDefaults, buildSeed, groupDefaults, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
 import { dueReminder, morningChanges, newDay } from './morning';
 import { applyChanges, toCollections } from './wire';
 
@@ -36,6 +36,7 @@ function setup(rules: Partial<Automation>[] = [], tasks: Partial<Task>[] = [{ id
   };
 }
 
+const step = (extra: Partial<Subtask> = {}): Subtask => ({ ...subtaskDefaults(), id: 's', title: 'S', ...extra });
 const edit = (db: DB, patch: Partial<Task>, id = 't'): Changes => ({ put: [{ c: 'tasks', d: { ...db.tasks.find((t) => t.id === id)!, ...patch } }], del: [] });
 const run = (db: DB, patch: Partial<Task>, extra?: Partial<Context>) => {
   const outcome = runOnChanges(db, edit(db, patch), context(extra));
@@ -89,15 +90,15 @@ describe('automations on a change', () => {
   it('cover new tasks, owners, groups and finished subtasks', () => {
     const then: Automation['then'] = [{ do: 'due', days: 7 }, { do: 'subtasks', titles: ['Ask', 'Do'] }];
     const created = runOnChanges(setup([{ when: { on: 'created' }, then }], []), { put: [{ c: 'tasks', d: setup().tasks[0] }], del: [] }, context());
-    expect(created.changes.put[0].d).toMatchObject({ dueDate: '2026-11-10', subtasks: [{ title: 'Ask' }, { title: 'Do' }] });
+    expect(created.changes.put[0].d).toMatchObject({ dueDate: '2026-11-10', subtasks: [{ title: 'Ask', done: false, statusId: null, dueDate: null }, { title: 'Do' }] });
 
     const tag: Automation['then'] = [{ do: 'add-tag', value: 'x' }];
     expect(run(setup([{ when: { on: 'owner', value: 'p-ben' }, then: tag }]), { ownerId: 'p-ben' }).task.tags).toEqual(['x']);
     expect(run(setup([{ when: { on: 'owner', value: null }, then: tag }], [{ ownerId: 'p-ben' }]), { ownerId: null }).task.tags).toEqual([]);
     expect(run(setup([{ when: { on: 'group', value: 'g2' }, then: tag }]), { groupId: 'g2' }).task.tags).toEqual(['x']);
-    const subtasks = [{ id: 's', title: 'S', done: false }];
-    const db = setup([{ when: { on: 'subtasks-done' }, then: tag }], [{ subtasks }]);
-    expect(run(db, { subtasks: [{ ...subtasks[0], done: true }] }).task.tags).toEqual(['x']);
+    const db = setup([{ when: { on: 'subtasks-done' }, then: tag }], [{ subtasks: [step()] }]);
+    expect(run(db, { subtasks: [step({ statusId: 'working', dueDate: TODAY })] }).task.tags).toEqual([]);
+    expect(run(db, { subtasks: [step({ done: true })] }).task.tags).toEqual(['x']);
   });
 
   it('ignore statuses and groups that no longer fit', () => {
@@ -216,6 +217,18 @@ describe('a new day', () => {
     expect(dueReminder(setup([], [{ dueDate: '2026-10-01' }]), context())).toBeNull();
   });
 
+  it('counts subtasks with a date of their own, until they or their task are done', () => {
+    const remind = (...tasks: Partial<Task>[]) => dueReminder(setup([], tasks.map((t, i) => ({ id: `t${i}`, ...t }))), context());
+    const due = step({ title: 'Call them', dueDate: TODAY });
+    expect(remind({ dueDate: '2026-12-01', subtasks: [due] })).toMatchObject({ text: '“Call them” in “Fix it” is due today', taskId: 't0' });
+    expect(remind({ subtasks: [step({ dueDate: '2026-11-02' })] })!.text).toBe('“S” in “Fix it” was due yesterday');
+    expect(remind({ dueDate: TODAY, subtasks: [due] })).toMatchObject({ text: '1 task and 1 subtask are due today', taskId: null });
+    expect(remind({ subtasks: [due, { ...due, id: 's2' }] }, { dueDate: '2026-11-02' })!.text).toBe('2 subtasks are due today, 1 task was due yesterday');
+    expect(remind({ subtasks: [{ ...due, done: true }] })).toBeNull();
+    expect(remind({ statusId: 'done', subtasks: [due] })).toBeNull();
+    expect(remind({ ownerId: 'p-ben', subtasks: [due] })).toBeNull();
+  });
+
   it('works from stored records, for the server’s daily job', () => {
     const db = setup([{ when: { on: 'due', days: 0 }, then: [{ do: 'notify', to: 'owner', text: '' }] }], [{ dueDate: TODAY, ownerId: 'p-ana' }]);
     const stored = JSON.parse(JSON.stringify(toCollections(db)));
@@ -230,13 +243,25 @@ describe('a new day', () => {
 describe('what a change brings along', () => {
   it('creates the next occurrence of a repeating task', () => {
     const files = [{ id: 'f', name: 'August.pdf', size: 1, by: null, addedAt: NOW }];
-    const db = setup([], [{ dueDate: '2026-08-31', startDate: '2026-08-29', files, repeat: { every: 1, unit: 'month', day: 31 }, subtasks: [{ id: 's', title: 'S', done: true }] }]);
+    const db = setup([], [{ dueDate: '2026-08-31', startDate: '2026-08-29', files, repeat: { every: 1, unit: 'month', day: 31 }, subtasks: [step({ done: true, statusId: 'done', dueDate: '2026-08-30' })] }]);
     const { changes, next } = withEffects(db, edit(db, { statusId: 'done', completedAt: NOW }), context());
     const after = applyChanges(db, changes);
     expect(next).toHaveLength(1);
     expect(after.tasks[0]).toMatchObject({ statusId: 'done', repeat: null, files });
     expect(after.tasks[1].files).toEqual([]); // They stay with the one that was done.
-    expect(after.tasks[1]).toMatchObject({ statusId: 'todo', dueDate: '2026-11-30', startDate: '2026-11-28', subtasks: [{ done: false }], repeat: { day: 31 } });
+    expect(after.tasks[1]).toMatchObject({ statusId: 'todo', dueDate: '2026-11-30', startDate: '2026-11-28', subtasks: [step({ dueDate: '2026-11-29' })], repeat: { day: 31 } });
+  });
+
+  it('moves the dates of subtasks along to the next occurrence, but never into the past', () => {
+    const next = (dueDate: string | null, subtaskDue: string) => {
+      const db = setup([], [{ dueDate, repeat: { every: 1, unit: 'week' }, subtasks: [step({ dueDate: subtaskDue })] }]);
+      return withEffects(db, edit(db, { statusId: 'done' }), context()).next[0];
+    };
+    expect(next('2026-11-06', '2026-11-04')).toMatchObject({ dueDate: '2026-11-13', subtasks: [{ dueDate: '2026-11-11' }] });
+    // Finished late: the next one is due tomorrow, and its first step was for last week.
+    expect(next('2026-10-28', '2026-10-20')).toMatchObject({ dueDate: '2026-11-04', subtasks: [{ dueDate: TODAY }] });
+    // Without a due date there is nothing to measure from.
+    expect(next(null, '2026-11-02')).toMatchObject({ dueDate: '2026-11-10', subtasks: [{ dueDate: null }] });
   });
 
   it('tells people about tasks they are given and changes to theirs, summing up many', () => {

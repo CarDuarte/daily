@@ -9,6 +9,9 @@ the day. Use it alone on your computer, or online with an account for each perso
 - **Projects** are boards split into groups. Every task has a status, priority, owner, progress %,
   start and due dates, subtasks, notes, tags and an estimate. Use the **Table** view (drag rows by
   the handle) or the **Kanban** view (drag cards between statuses).
+- **Subtasks** have their own status and due date. Ticking one sets it to "Done", and finishing them
+  moves the task's progress along. Dated ones also show on Today, on Home and in the daily reminder,
+  and on a board the subtask count turns red when one is overdue.
 - **Find and change many tasks at once**: filter by status, priority, owner, tag or due date, sort
   by any column, tick tasks (Shift+click for a range) and change them together. A filter can be
   saved as a **view** in the sidebar.
@@ -19,7 +22,8 @@ the day. Use it alone on your computer, or online with an account for each perso
   every Monday. See [below](#automations).
 - **Notifications** about tasks others give you, changes to yours, what is due, and automations;
   on request also from the browser while Daily is closed.
-- **Repeating tasks**: finishing one creates the next, with its new due date.
+- **Repeating tasks**: finishing one creates the next, with its new due date. The dates of its
+  subtasks move along.
 - **Today**: plan the day, with what is overdue, what was left from earlier days, and suggestions;
   log time with the form or the timer, check off routines, and keep notes for the day.
 - **Report**: what was done in a week or month, what is in progress and what is due, by project or
@@ -146,8 +150,9 @@ Open them with **Automate** on a board, or for all projects in Settings. A rule 
 | **Then**    | set the status, priority, owner or due date; move it to a group; add or remove a tag; add subtasks; notify someone; create a task |
 
 One rule can set off another, each at most once per task and change, so they can't run in circles.
-Rules about dates run once a day, and catch up on up to 14 missed days. Messages and names of new
-tasks can use `{task}`, `{project}`, `{status}`, `{owner}`, `{due}` and `{date}`.
+Rules about dates run once a day, look at the dates of tasks but not of subtasks, and catch up on
+up to 14 missed days. Messages and names of new tasks can use `{task}`, `{project}`, `{status}`,
+`{owner}`, `{due}` and `{date}`.
 
 ## Backups
 

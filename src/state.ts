@@ -78,6 +78,8 @@ export const storageAtom = atom<StorageInfo | null>(null);
 export const accountsAtom = atom<Account[]>([]);
 export const bootErrorAtom = atom<string | null>(null);
 export const openTaskAtom = atom<string | null>(null);
+/** The subtask to show when the task opens, if it was opened because of one. */
+export const openSubtaskAtom = atom<string | null>(null);
 export const toastsAtom = atom<Toast[]>([]);
 export const confirmAtom = atom<ConfirmRequest | null>(null);
 export const projectDialogAtom = atom<ProjectDialogState>(null);

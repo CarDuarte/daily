@@ -1,6 +1,6 @@
 import type { Repeat, Settings, Task } from '../types';
-import { diffDays, fromKey, toKey } from './dates';
-import { defaultStatusId } from './logic';
+import { addDays, diffDays, fromKey, toKey } from './dates';
+import { defaultStatusId, subtaskDefaults } from './logic';
 
 /** The date one step later. Months keep their day where they can: Jan 31, Feb 28, Mar 31. */
 export function nextDate(date: string, { every, unit, day }: Repeat): string {
@@ -25,19 +25,20 @@ export function nextOccurrence(task: Task, settings: Settings, today: string, id
   const repeat = task.repeat!;
   let dueDate = nextDate(task.dueDate ?? today, repeat);
   while (dueDate <= today) dueDate = nextDate(dueDate, repeat);
-  const shift = task.dueDate ? diffDays(dueDate, task.dueDate) : 0;
-  const start = task.startDate && task.dueDate ? fromKey(task.startDate) : null;
-  start?.setDate(start.getDate() + shift);
+  /** Other dates stay as far from the due date as they were. */
+  const moved = (date: string | null) => (date && task.dueDate ? addDays(date, diffDays(dueDate, task.dueDate)) : null);
+  /** A subtask can't be late in a task that has only just begun. */
+  const fromToday = (date: string | null) => (date && date < today ? today : date);
   return {
     ...task,
     id,
     statusId: defaultStatusId(settings),
     progress: 0,
-    startDate: start ? toKey(start) : null,
+    startDate: moved(task.startDate),
     dueDate,
     plannedFor: null,
     files: [], // They belong to the one that was done.
-    subtasks: task.subtasks.map((s) => ({ ...s, done: false })),
+    subtasks: task.subtasks.map((s) => ({ ...s, ...subtaskDefaults(), dueDate: fromToday(moved(s.dueDate)) })),
     createdAt: now,
     updatedAt: now,
     completedAt: null,
