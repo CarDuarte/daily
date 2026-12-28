@@ -90,7 +90,7 @@ export function BackupsDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <p className="hint">Daily keeps a copy of how things were at the start of each day you change something, for 14 of those days, and one before every import.</p>
+      <p className="hint">Daily keeps a copy of how things were at the start of each day you change something, for 14 of those days, and one each time before you go back to a backup.</p>
       {error && <p className="form-error">{error}</p>}
       {!backups && !error && <p className="muted small pad">Loading…</p>}
       {backups?.length === 0 && <p className="muted small pad">No backups yet.</p>}

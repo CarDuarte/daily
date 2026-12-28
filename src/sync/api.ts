@@ -7,8 +7,6 @@ import type {
   ServerState,
   SessionInfo,
   User,
-  WireCollection,
-  WireRecord,
 } from '../types';
 
 const TIMEOUT_MS = 30_000;
@@ -122,8 +120,6 @@ export const api = {
   /** Everything, only what changed after `since`, or "unchanged". */
   state: (since: string | null) => request<ServerState>('GET', since ? `/state?since=${encodeURIComponent(since)}` : '/state'),
   batch: (changes: Changes) => request<SaveResult>('POST', '/batch', changes),
-  replaceAll: (collections: Record<WireCollection, WireRecord[]>) =>
-    request<SaveResult>('POST', '/import', { collections }, LONG_TIMEOUT_MS),
   startFile: (taskId: string, name: string, size: number) => request<{ id: string; partBytes: number }>('POST', '/files', { taskId, name, size }),
   sendPart: (id: string, index: number, part: Blob) => request<{ ok: true }>('POST', `/files/${encodeURIComponent(id)}/parts/${index}`, part, LONG_TIMEOUT_MS),
   finishFile: (id: string) => request<SaveResult>('POST', `/files/${encodeURIComponent(id)}/finish`, {}),

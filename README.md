@@ -101,7 +101,9 @@ pull requests from this repository get a preview.
   project, and never to a shared one by themselves.
 - **Personal** to each account: the time log and timer, routines, daily notes, the day's plan,
   starred projects, saved views and notifications.
-- **Admins** can also invite and remove people, import data and restore backups.
+- **Admins** can also invite and remove people, import data and restore backups. An import only
+  adds: what is in the file becomes the admin's own, and nothing that is there changes. Restoring a
+  backup is the only thing that replaces data: the projects that admin sees go back for everyone.
 - **Working at the same time** is fine: two people can change different things about the same task.
   When both change the same field, the last one counts. What someone deleted stays deleted, and
   whoever was still editing it is told.
@@ -157,8 +159,14 @@ up to 14 missed days. Messages and names of new tasks can use `{task}`, `{projec
 ## Backups
 
 Settings > Backups lists copies from the start of each day something changed (14 days), from
-before every import or restore, and any you make yourself. Online, a backup holds what the person
-who made it can see. Export saves everything you can see as a file. Neither contains files on tasks.
+before you go back to one, and any you make yourself. Online, a backup holds what the person who
+made it can see. Neither backups nor exports contain files on tasks.
+
+Export saves everything you can see as a file, and Import adds such a file to what is there. Records
+that are there already stay as they are, so adding a file twice does no harm, and one undo takes it
+all back. Statuses, priorities and people go by name; missing ones are added to the lists that
+everyone shares, which the question before the import mentions. Automations for every project are left
+out when Daily has accounts, because they would work on other people's projects too.
 
 If you ever take the whole database back to an earlier moment in Neon, run this there afterwards, so
 browsers load everything again instead of only what is new:

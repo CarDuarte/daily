@@ -45,7 +45,7 @@ const DEMO_PASSWORD = 'just trying daily';
 export async function createDemoStorage(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
   const storage = createFileStorage(dir);
-  await storage.open().replace(demoCollections());
+  await storage.open().apply(everythingIn(demoCollections()));
   return storage;
 }
 
@@ -64,9 +64,11 @@ export async function createTeamDemoStorage() {
   settings.people = settings.people.map((person) => ({ ...person, account: person.id === 'alex' ? OWNER : person.id }));
   for (const p of collections.projects) if (p.name === 'Learning' || p.name === 'Inbox') p.members = [OWNER];
   collections.meta.find((m) => m.id === 'prefs').inboxProject = 'seed-inbox';
-  await storage.open(OWNER).replace(collections);
+  await storage.open(OWNER).apply(everythingIn(collections));
   return { ...storage, demoPassword: DEMO_PASSWORD, demoLogins: ['alex@example.com', 'priya@example.com', 'sam@example.com'] };
 }
+
+const everythingIn = (collections) => ({ put: Object.entries(collections).flatMap(([c, records]) => records.map((d) => ({ c, d }))), del: [] });
 
 const pad = (n) => String(n).padStart(2, '0');
 const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

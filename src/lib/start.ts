@@ -5,11 +5,15 @@ import type { Changes, DB, Project, User } from '../types';
 import { buildSeed, defaultStatusId } from './logic';
 import { prefsOf } from './wire';
 
-const FIRST_INBOX = 'seed-inbox';
+export const FIRST_INBOX = 'seed-inbox';
 const FIRST_TOUR = 'seed-tour';
 
 /** Nobody else can see it. Without accounts there is nobody else. */
 export const isOnlyMine = (project: Project, accounts: boolean) => !accounts || project.members?.length === 1;
+
+/** Someone's own Inbox. Data from before that was remembered has it under its first id. */
+export const inboxOf = ({ projects, settings }: DB): Project | undefined =>
+  projects.find((p) => p.id === settings.inboxProject) ?? projects.find((p) => p.id === FIRST_INBOX && p.name.trim().toLowerCase() === 'inbox');
 
 /**
  * Where a quick task goes unless you say otherwise: the project you chose last time, or your Inbox.

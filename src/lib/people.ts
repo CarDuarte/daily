@@ -16,6 +16,13 @@ export function isMine(settings: Settings, task: Task, accountId: string): boole
   return !me || task.ownerId === null || task.ownerId === me.id || !settings.people.some((p) => p.id === task.ownerId);
 }
 
+/** The person an account most likely is, going by name: the same one, or the same first name. */
+export function likelyPerson(people: Label[], name: string): Label | undefined {
+  const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  const free = people.filter((p) => !p.account);
+  return free.find((p) => plain(p.name) === plain(name)) ?? free.find((p) => plain(p.name).split(' ')[0] === plain(name).split(' ')[0]);
+}
+
 /** Accounts that can see a project, out of the given ones. */
 export function canSee(db: DB, projectId: string | null, accountId: string): boolean {
   const project = db.projects.find((p) => p.id === projectId);

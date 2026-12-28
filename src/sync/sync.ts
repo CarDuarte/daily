@@ -307,7 +307,7 @@ function showStatus(state: 'saved' | 'saving' | 'waiting', problem: string | nul
   if (current.state !== state || current.waiting !== waiting || current.problem !== problem) syncAtom.set({ state, waiting, problem });
 }
 
-/** After an import or a restore: everything on the server is different now. */
+/** After going back to a backup: everything on the server is different now. */
 export async function replacedOnServer() {
   await forgetCopy();
   tell({ type: 'replaced' });

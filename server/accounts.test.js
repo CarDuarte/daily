@@ -96,8 +96,8 @@ describe('signing in', () => {
     const { client } = await openWithTwo();
     const visitor = client();
     for (const url of ['/state', '/backups', '/accounts', '/push', '/unread']) expect((await visitor.get(url)).status).toBe(401);
-    const big = JSON.stringify({ collections: { tasks: [{ id: 't', notes: 'x'.repeat(200_000) }] } });
-    expect((await visitor.post('/import', big)).status).toBe(401);
+    const big = JSON.stringify({ put: [{ c: 'tasks', d: { id: 't', notes: 'x'.repeat(200_000) } }] });
+    expect((await visitor.post('/batch', big)).status).toBe(401);
     expect((await visitor.post('/login', big)).status).toBe(413);
     visitor.cookie = '__Host-daily=made-up';
     expect((await visitor.get('/state')).status).toBe(401);
@@ -227,7 +227,6 @@ describe('other people’s accounts', () => {
     expect((await ben.post('/accounts', { name: 'X', login: 'x@example.com', role: 'admin' })).status).toBe(403);
     expect((await ben.post('/accounts/owner', { role: 'member' })).status).toBe(403);
     expect((await ben.post(`/accounts/${benId}`, { role: 'admin' })).status).toBe(403);
-    expect((await ben.post('/import', { collections: {} })).status).toBe(403);
     expect((await ben.post('/backups/x/restore')).status).toBe(403);
     // Members see names, to share projects with; logins are for admins.
     expect((await ben.get('/accounts')).body.accounts[0]).toEqual({ id: 'owner', name: 'Ana', disabled: false });

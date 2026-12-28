@@ -54,13 +54,23 @@ export function commit(changes: Changes, label: string, merge?: string): Step | 
   const before = dbAtom.get();
   if (!before) return null;
   const effects = withEffects(before, changes, context());
-  const complete = toStore(before, effects.changes);
+  const step = keep(before, effects.changes, label, merge);
+  if (step) mention(effects, step);
+  return step;
+}
+
+/** For what happened elsewhere: no automation reacts to it, and nobody hears about it. */
+export function commitQuietly(changes: Changes, label: string): Step | null {
+  const before = dbAtom.get();
+  return before && keep(before, changes, label);
+}
+
+function keep(before: DB, changes: Changes, label: string, merge?: string): Step | null {
+  const complete = toStore(before, changes);
   if (!complete.put.length && !complete.del.length) return null;
-  const step: Step = { label, undo: inverse(before, complete), redo: { put: complete.put, del: complete.del }, merge, at: Date.now() };
-  const remembered = remember(step);
+  const step = remember({ label, undo: inverse(before, complete), redo: { put: complete.put, del: complete.del }, merge, at: Date.now() });
   save(complete);
-  mention(effects, remembered);
-  return remembered;
+  return step;
 }
 
 function remember(step: Step): Step {

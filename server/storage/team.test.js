@@ -165,7 +165,7 @@ describe('Postgres storage, shared by several people', () => {
     expect(await ben.unread()).toEqual([]);
   });
 
-  it('leaves private projects of others out of backups and imports', async () => {
+  it('leaves private projects of others alone when making a backup and going back to it', async () => {
     const { ana, ben } = await team();
     await ben.apply(change(project('bens', ['ben']), task('b1', 'bens')));
     await ana.apply(change(project('p'), task('a1')));
@@ -173,9 +173,10 @@ describe('Postgres storage, shared by several people', () => {
     expect((await ana.readBackup(id)).projects.map((p) => p.id)).toEqual(['p']);
     await expect(ben.readBackup(id)).rejects.toMatchObject({ status: 404 });
 
-    await ana.replace({ projects: [{ id: 'new', members: ['account of another install'] }], tasks: [] });
-    expect((await ben.state()).collections.projects.map((p) => p.id)).toEqual(['bens']);
-    expect((await ana.state()).collections.projects).toEqual([{ id: 'new', members: ['ana'] }]);
+    await ana.apply(change(project('later')));
+    await ana.restore(id);
+    expect((await ben.state()).collections.projects.map((p) => p.id).sort()).toEqual(['bens', 'p']);
+    expect((await ana.state()).collections.projects.map((p) => p.id)).toEqual(['p']);
   });
 
   it('erases a person’s own things and private projects, but not shared ones', async () => {

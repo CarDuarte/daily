@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { Check, Copy, Ellipsis, KeyRound, Lock, Power, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
-import { addPersonFor, confirmDialog, errorMessage, likelyPerson, linkAccount, loadAccounts, makePrivate, toast } from '../actions';
+import { addPersonFor, confirmDialog, errorMessage, linkAccount, loadAccounts, makePrivate, toast } from '../actions';
 import { formatDate, formatRelative, isoToKey } from '../lib/dates';
 import { byOrder } from '../lib/logic';
-import { personOf } from '../lib/people';
+import { personOf, likelyPerson } from '../lib/people';
 import { NewPassword } from '../pages/Login';
 import { hrefOf } from '../router';
 import { accountsAtom, sessionAtom, useAtom, useDb, useMe } from '../state';

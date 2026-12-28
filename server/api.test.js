@@ -65,23 +65,32 @@ describe('API on your own computer, with file storage', () => {
     expect(behind.body.collections.tasks[0].notes).toBe(notes);
   });
 
-  it('accepts a compressed import larger than an ordinary request may be', async () => {
+  it('accepts compressed changes', async () => {
     const client = await open();
-    const tasks = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, notes: 'x'.repeat(100_000) }));
-    const res = await client.post('/import', gzipSync(JSON.stringify({ collections: { tasks } })), {
+    const put = Array.from({ length: 30 }, (_, i) => ({ c: 'tasks', d: { id: `t${i}`, notes: 'x'.repeat(100_000) } }));
+    const res = await client.post('/batch', gzipSync(JSON.stringify({ put })), {
       'Content-Type': 'application/json',
       'Content-Encoding': 'gzip',
     });
     expect(res.status).toBe(200);
-    expect((await client.get('/state')).body.collections.tasks).toHaveLength(60);
+    expect((await client.get('/state')).body.collections.tasks).toHaveLength(30);
+  });
+
+  it('has no request that replaces everything, which a tab from before may still send', async () => {
+    const client = await open();
+    await client.post('/batch', { put: [{ c: 'tasks', d: { id: 't' } }] });
+    expect((await client.post('/import', { collections: { tasks: [{ id: 'other' }] } })).status).toBe(404);
+    expect((await client.get('/state')).body.collections.tasks).toEqual([{ id: 't' }]);
   });
 
   it('lists, downloads and restores backups', async () => {
     const client = await open();
     await client.post('/batch', { put: [{ c: 'projects', d: { id: 'p1', name: 'Old' } }] });
-    await client.post('/import', { collections: { projects: [{ id: 'p2', name: 'New' }] } });
+    const { id } = (await client.post('/backups')).body;
+    await client.post('/batch', { put: [{ c: 'projects', d: { id: 'p2', name: 'New' } }], del: [{ c: 'projects', id: 'p1' }] });
     const { backups } = (await client.get('/backups')).body;
-    const before = backups.find((b) => b.kind === 'before-import');
+    const before = backups.find((b) => b.id === id);
+    expect(before).toMatchObject({ kind: 'manual', counts: { projects: 1 } });
     expect((await client.get(`/backups/${before.id}`)).body.collections.projects).toEqual([{ id: 'p1', name: 'Old' }]);
     expect((await client.post(`/backups/${before.id}/restore`)).status).toBe(200);
     expect((await client.get('/state')).body.collections.projects).toEqual([{ id: 'p1', name: 'Old' }]);

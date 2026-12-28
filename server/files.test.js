@@ -188,18 +188,21 @@ describe('who can open a file', () => {
     expect(await read(ben, id)).toBe(404);
   });
 
-  it('doesn’t include someone who makes the task again after an import or a restore took it away', async () => {
+  it('doesn’t include someone who makes the task again after going back to a backup took it away', async () => {
     const { ana, ben, benId, tidy } = await team();
+    await ana.post('/batch', { del: [{ c: 'projects', id: 'secret' }] });
+    const { id: earlier } = (await ana.post('/backups')).body; // From when there was no such task.
+    await ana.post('/batch', { put: [project('secret', ['owner']), task('s', 'secret')] });
     // Ben knows the ids from a time when he could see them.
     const { id } = await add(ana, 's', 'salaries.txt', Buffer.from('secret'));
-    await ana.post('/import', { collections: { projects: [{ id: 'new' }], tasks: [] } });
+    await ana.post(`/backups/${earlier}/restore`);
     const mine = await ben.post('/batch', { put: [project('bens', [benId]), task('s', 'bens')] });
     expect(mine.body.refused).toEqual([{ c: 'tasks', id: 's' }]);
     expect((await ben.post('/batch', { put: [project('secret', [benId])] })).body.refused).toHaveLength(1);
     expect(await read(ben, id)).toBe(404);
     await tidy();
     const { backups } = (await ana.get('/backups')).body;
-    await ana.post(`/backups/${backups.find((b) => b.kind === 'before-import').id}/restore`);
+    await ana.post(`/backups/${backups.find((b) => b.kind === 'before-restore').id}/restore`);
     expect([await read(ana, id), await read(ben, id)]).toEqual([Buffer.from('secret'), 404]);
   });
 
@@ -477,8 +480,8 @@ describe('a deleted file', () => {
     await ana.post('/batch', { del: [{ c: 'tasks', id: 't' }] });
     await ana.post(`/backups/${backup}/restore`);
     expect(await read(ana, id)).toEqual(Buffer.from('draft'));
-    // A file from elsewhere lists files that don't exist here.
-    await ana.post('/import', { collections: { projects: [{ id: 'open' }], tasks: [{ id: 'other', projectId: 'open', files: [{ id: 'x', name: 'x', size: 1 }] }] } });
+    // What a browser lists as files by itself doesn't count.
+    await ana.post('/batch', { put: [{ c: 'tasks', d: { id: 'other', projectId: 'open', files: [{ id: 'x', name: 'x', size: 1 }] } }] });
     expect(await filesOf(ana, 'other')).toBeUndefined();
   });
 });

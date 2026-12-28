@@ -6,7 +6,7 @@ import { createFiles } from './files.js';
 import { sameText } from './passwords.js';
 import { createPush, isPushEndpoint } from './push.js';
 import { runMorning } from './morning.js';
-import { HttpError, parseChanges, parseCollections } from './storage/records.js';
+import { HttpError, parseChanges } from './storage/records.js';
 
 const compress = promisify(gzip);
 const MIN_COMPRESS_CHARS = 1024;
@@ -68,12 +68,6 @@ export function createApp({ storage, blobs = null, setupCode, cronSecret = '', p
     await sendCompressed(req, res, { version, collections, storage: { kind: storage.kind, location: req.store.location } });
   });
 
-  // An import holds everything, so the browser sends it compressed; the limit is its full size.
-  // It replaces the shared projects too, which is why it takes an admin.
-  api.post('/import', accounts.adminOnly, express.json({ limit: '64mb', reviver: storable }), async (req, res) => {
-    res.json({ ok: true, ...(await req.store.replace(parseCollections(req.body?.collections))) });
-  });
-
   api.use(express.json({ limit: '4mb', reviver: storable }));
 
   api.post('/batch', async (req, res) => {
@@ -94,6 +88,7 @@ export function createApp({ storage, blobs = null, setupCode, cronSecret = '', p
     await sendCompressed(req, res, { collections: await req.store.readBackup(req.params.id) });
   });
 
+  // The only request that replaces what is there, shared projects included, which is why it takes an admin.
   api.post('/backups/:id/restore', accounts.adminOnly, async (req, res) => {
     res.json({ ok: true, ...(await req.store.restore(req.params.id)) });
   });

@@ -7,7 +7,7 @@ import { newId } from '../lib/ids';
 import { automationDefaults, defaultStatusId, nextOrder } from '../lib/logic';
 import { subtaskStatus, withStatus } from '../lib/subtasks';
 import { labelsOf, prefsOf } from '../lib/wire';
-import type { Account, Automation, Changes, Label, SavedView, Settings, Subtask } from '../types';
+import type { Account, Automation, Changes, SavedView, Settings, Subtask } from '../types';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
 import { updateTasks } from './tasks';
 
@@ -108,13 +108,6 @@ export function addPersonFor({ id, name }: Pick<Account, 'id' | 'name'>) {
   const used = new Set(people.map((p) => p.color));
   const color = CATEGORICAL.find((c) => !used.has(c)) ?? CATEGORICAL[people.length % CATEGORICAL.length];
   patchSettings({ people: [...people.map((p) => (p.account === id ? { ...p, account: null } : p)), { id: newId(), name, color, account: id }] }, 'add person');
-}
-
-/** The person an account most likely is, going by name: the same one, or the same first name. */
-export function likelyPerson(people: Label[], name: string): Label | undefined {
-  const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
-  const free = people.filter((p) => !p.account);
-  return free.find((p) => plain(p.name) === plain(name)) ?? free.find((p) => plain(p.name).split(' ')[0] === plain(name).split(' ')[0]);
 }
 
 // ---------- automations

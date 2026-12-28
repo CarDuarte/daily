@@ -116,22 +116,22 @@ describe.each(Object.keys(STORAGES))('%s storage, for one person', (kind) => {
     expect(Math.max(...daily.map((b) => b.counts.tasks))).toBe(19);
   });
 
-  it('keeps a copy before an import, and can go back to it and forward again', async () => {
+  it('goes back to a backup, and forward again to how it was before that', async () => {
     const store = await open();
     const settings = { c: 'meta', d: { id: 'settings', statuses: [] } };
     await store.apply(change(project('p'), task('mine'), settings, { c: 'meta', d: { id: 'timer', timer: null } }));
-    await store.replace({ projects: [{ id: 'q' }], tasks: [{ id: 'imported', projectId: 'q', title: 'imported' }] });
-    expect(await titlesOf(store)).toEqual(['imported']);
+    const backup = await store.backup();
+    await store.apply({ put: [project('q'), task('later', 'q')], del: [{ c: 'projects', id: 'p' }, { c: 'tasks', id: 'mine' }] });
+    expect(await titlesOf(store)).toEqual(['later']);
 
-    const beforeImport = (await store.backups()).find((b) => b.kind === 'before-import');
-    const { version } = await store.restore(beforeImport.id);
+    const { version } = await store.restore(backup);
     expect(await titlesOf(store)).toEqual(['mine']);
     expect((await store.state()).collections.meta.map((m) => m.id).sort()).toEqual(['settings', 'timer']);
     expect((await store.state(version)).collections).toBeNull();
 
     const beforeRestore = (await store.backups()).find((b) => b.kind === 'before-restore');
     await store.restore(beforeRestore.id);
-    expect(await titlesOf(store)).toEqual(['imported']);
+    expect(await titlesOf(store)).toEqual(['later']);
   });
 
   it('makes a backup on request, and refuses to restore one that doesn’t exist', async () => {

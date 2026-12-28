@@ -1,7 +1,7 @@
 // What happens to edits when the connection, the server or other people get in between. The
 // server is replaced by a small one in memory that keeps versions the way the real one does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildSeed } from '../lib/logic';
+import { automationDefaults, buildSeed } from '../lib/logic';
 import { applyChanges, everything, fromServer, recordOf, toCollections, toStore } from '../lib/wire';
 import type { Changes, DB, RawCollections, SessionInfo, Task, WireRecord } from '../types';
 
@@ -277,31 +277,60 @@ describe('an Inbox of your own', () => {
 });
 
 describe('importing', () => {
-  const importFile = async (db: DB) => {
+  /** Data from someone's own computer: what everyone starts with, and a project of their own. */
+  function fromHome(): DB {
+    const seed = buildSeed('2026-11-03');
+    const stamps = { createdAt: '2026-10-01T10:00:00.000Z', updatedAt: '2026-10-01T10:00:00.000Z' };
+    return {
+      ...seed,
+      projects: [...seed.projects, { ...seed.projects[1], ...stamps, id: 'home', name: 'Home' }],
+      groups: [...seed.groups, { ...seed.groups[0], ...stamps, id: 'home-g', projectId: 'home' }],
+      tasks: [...seed.tasks, ...['Paint', 'Repair'].map((title) => ({ ...seed.tasks[0], ...stamps, id: title, title, projectId: 'home', groupId: 'home-g' }))],
+    };
+  }
+  /** Chooses a file and says yes. Returns the question, or null when there was nothing to ask. */
+  async function importFile(db: DB): Promise<string | null> {
     const { importData } = await import('../actions');
-    const sent = vi.spyOn(modules.api.api, 'replaceAll').mockResolvedValue({ base: null, version: '9' });
-    const done = importData(new File([JSON.stringify({ collections: toCollections(db) })], 'daily.json'));
-    await vi.waitFor(() => expect(modules.state.confirmAtom.get()).not.toBeNull());
-    const { message, resolve } = modules.state.confirmAtom.get()!;
-    resolve(true);
-    expect(await done).toBe(true);
-    return { message, projects: sent.mock.calls[0][0].projects as unknown as { members: string[] | null }[] };
-  };
+    let ended = false;
+    const done = importData(new File([JSON.stringify({ collections: toCollections(db) })], 'daily.json')).finally(() => (ended = true));
+    await vi.waitFor(() => expect(ended || modules.state.confirmAtom.get() !== null).toBe(true));
+    const question = modules.state.confirmAtom.get();
+    question?.resolve(true);
+    await done;
+    await modules.sync.sync();
+    return question?.message ?? null;
+  }
 
-  it('keeps projects from your own computer to yourself', async () => {
-    const { message, projects } = await importFile(buildSeed('2026-11-03'));
-    expect(projects.map((p) => p.members)).toEqual([['me'], ['me']]);
-    expect(message).toMatch(/Only you will see the imported projects/);
+  it('adds what isn’t here for only you to see, without automations or a word to others, and can be undone', async () => {
+    const rule = { ...automationDefaults(), id: 'r', when: { on: 'created' as const }, then: [{ do: 'add-tag' as const, value: 'new' }], createdAt: '', updatedAt: '' };
+    modules.sync.save({ put: [{ c: 'automations', d: rule }], del: [] });
+    const before = screen();
+    expect(await importFile(fromHome())).toMatch(/^This adds 1 project and 2 tasks\. .* Only you will see the new projects/);
+    const [added] = screen().projects.filter((p) => !before.projects.includes(p));
+    expect([added.name, added.members]).toEqual(['Home', ['me']]);
+    expect(server.db.tasks.filter((t) => t.projectId === added.id).map((t) => [t.title, t.tags])).toEqual([['Paint', []], ['Repair', []]]);
+    expect(server.batches.flatMap((b) => b.notify ?? [])).toEqual([]);
+    expect(messages()).toMatch(/1 project and 2 tasks added\./);
+    const { undo } = await import('../actions');
+    undo();
+    await modules.sync.sync();
+    expect([server.db.projects, server.db.tasks]).toEqual([before.projects, before.tasks]);
   });
 
-  it('leaves it as it was who sees projects from a Daily with accounts', async () => {
-    const online = buildSeed('2026-11-03', session.user);
-    online.projects[1].members = null;
-    const { message, projects } = await importFile(online);
-    expect(projects.map((p) => p.members)).toEqual([['me'], null]);
-    expect(message).not.toMatch(/Only you will see/);
+  it('adds nothing twice, and nothing while the server doesn’t answer', async () => {
+    server.fail = offline;
+    expect(await importFile(fromHome())).toBeNull();
+    expect(messages()).toMatch(/nothing was added/);
+    server.fail = null;
+    await importFile(fromHome());
+    const { projects, tasks } = server.db;
+    expect(await importFile(fromHome())).toBeNull();
+    expect(messages()).toMatch(/Everything in that file is here already/);
+    expect([server.db.projects, server.db.tasks]).toEqual([projects, tasks]);
   });
+});
 
+describe('going back to a backup', () => {
   it('waits until all edits reached the server, because they belong to the old data', async () => {
     const { restoreBackup } = await import('../actions');
     const restore = vi.spyOn(modules.api.api, 'restore').mockResolvedValue({ base: null, version: '9' });

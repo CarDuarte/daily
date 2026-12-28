@@ -117,8 +117,8 @@ function createFileStore(folder, { today = localDay, now = Date.now } = {}) {
     return { base, version: version() };
   }
 
-  function replaceAll(collections, kind) {
-    backupNow(kind);
+  function replaceAll(collections) {
+    backupNow('before-restore');
     cols = Object.fromEntries(COLLECTIONS.map((c) => [c, new Map((collections[c] ?? []).map((d) => [d.id, d]))]));
     listFiles(cols.tasks.keys());
     return write();
@@ -204,10 +204,6 @@ function createFileStore(folder, { today = localDay, now = Date.now } = {}) {
       },
     },
 
-    async replace(collections) {
-      return replaceAll(collections, 'before-import');
-    },
-
     async backups() {
       return backupFiles()
         .flatMap((id) => {
@@ -231,7 +227,7 @@ function createFileStore(folder, { today = localDay, now = Date.now } = {}) {
     },
 
     async restore(id) {
-      return replaceAll(readBackup(id).collections, 'before-restore');
+      return replaceAll(readBackup(id).collections);
     },
   };
 }

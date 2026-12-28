@@ -247,7 +247,7 @@ export function SettingsPage() {
           <div className="setting-row">
             <div>
               <strong>Import</strong>
-              <p className="muted small">Replace all data with the contents of an export file.</p>
+              <p className="muted small">Add what is in an export file. Nothing that is here now changes.</p>
             </div>
             <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
               <Upload size={15} aria-hidden="true" /> Import…

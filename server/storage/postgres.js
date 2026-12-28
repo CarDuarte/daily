@@ -518,16 +518,16 @@ function createStore(userId, { query, transaction, today }) {
     return changed.length ? { base: token({ ...after, team: String(Number(after.team) - 1) }), version: token(after) } : null;
   }
 
-  async function replace(collections, kind) {
+  async function replace(collections) {
     // A project that is private now stays that way, deleted or not. Otherwise going back to a day
     // when it was open to everyone would show them what was added since, files included.
     const now = await query(`select t.id, t.members from daily_data as t where t.collection = 'projects' and t.members is not null and ${visible('t')}`, [userId]);
     const members = new Map(now.map((p) => [p.id, p.members]));
-    const project = (d) => withMembersOf(members.has(d.id) ? { ...d, members: members.get(d.id) } : d, userId);
+    const project = (d) => (members.has(d.id) ? { ...d, members: members.get(d.id) } : d);
     const put = Object.entries(collections)
       .filter(([c]) => c !== 'inbox')
       .flatMap(([c, list]) => list.map((d) => ({ c, d: c === 'projects' ? project(d) : d })));
-    const [safetyCopy] = backupStatements(kind);
+    const [safetyCopy] = backupStatements('before-restore');
     const results = await transaction([
       [BUMP_SQL, [userId, JSON.stringify([TEAM, userId].sort())]],
       [NEW_EPOCH_SQL, []],
@@ -640,8 +640,6 @@ function createStore(userId, { query, transaction, today }) {
       },
     },
 
-    replace: (collections) => replace(collections, 'before-import'),
-
     async backups() {
       const rows = await query(
         'select id, kind, saved_at, counts from daily_backups where user_id = $1::text order by saved_at desc, id desc',
@@ -663,7 +661,7 @@ function createStore(userId, { query, transaction, today }) {
     },
 
     async restore(id) {
-      return replace(await this.readBackup(id), 'before-restore');
+      return replace(await this.readBackup(id));
     },
 
     /** The newest unread notifications, for the service worker to show. */
@@ -676,10 +674,4 @@ function createStore(userId, { query, transaction, today }) {
       return rows.map((r) => r.data);
     },
   };
-}
-
-/** An imported private project may list accounts from another install; keep it private to whoever imports it. */
-function withMembersOf(project, userId) {
-  if (!Array.isArray(project.members) || project.members.includes(userId)) return project;
-  return { ...project, members: [userId] };
 }
