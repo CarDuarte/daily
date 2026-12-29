@@ -54,6 +54,8 @@ describe('quick add', () => {
     ['Write it down ~2h, today.', { title: 'Write it down.', estimateHours: 2, dueDate: TODAY }],
     ['Takes ~1.5.', { title: 'Takes.', estimateHours: 1.5 }],
     ['Fix the page /website.', { title: 'Fix the page.', projectId: 'p0' }],
+    ['Tidy up #security.', { title: 'Tidy up.', tags: ['security'] }],
+    ['Update to #v2.1; then #Wi-Fi!', { title: 'Update to; then!', tags: ['v2.1', 'Wi-Fi'] }],
     ['Did @ben? !!!', { title: 'Did? !!!', ownerId: 'ben', priorityId: null }],
   ])('leaves punctuation out of what it understands in "%s"', (text, expected) => {
     expect(read(text)).toMatchObject(expected);

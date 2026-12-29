@@ -169,7 +169,7 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
     return project.name;
   });
 
-  take('tag', '#([^\\s#,]*\\p{L}[^\\s#,]*)'.replace('\\p{L}', '[a-zA-Z\\u00C0-\\u024F]'), (m) => {
+  take('tag', '#([^\\s#,]*?\\p{L}[^\\s#,]*?)'.replace('\\p{L}', '[a-zA-Z\\u00C0-\\u024F]'), (m) => {
     // Use the spelling that is already there, so "#VPN" and "#vpn" don't become two tags.
     const known = db.tasks.flatMap((t) => t.tags).find((t) => plain(t) === plain(m[1]));
     const tag = known ?? m[1];
