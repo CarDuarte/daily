@@ -49,6 +49,17 @@ describe('quick add', () => {
   });
 
   it.each([
+    ['Call the vendor @ana, then file it', { title: 'Call the vendor, then file it', ownerId: 'ana' }],
+    ['Renew it !high, #security', { title: 'Renew it', priorityId: 'high', tags: ['security'] }],
+    ['Write it down ~2h, today.', { title: 'Write it down.', estimateHours: 2, dueDate: TODAY }],
+    ['Takes ~1.5.', { title: 'Takes.', estimateHours: 1.5 }],
+    ['Fix the page /website.', { title: 'Fix the page.', projectId: 'p0' }],
+    ['Did @ben? !!!', { title: 'Did? !!!', ownerId: 'ben', priorityId: null }],
+  ])('leaves punctuation out of what it understands in "%s"', (text, expected) => {
+    expect(read(text)).toMatchObject(expected);
+  });
+
+  it.each([
     'Prepare the May report',
     'Update the monday.com board',
     'Budget for June 2027',

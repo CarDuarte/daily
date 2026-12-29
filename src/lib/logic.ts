@@ -133,6 +133,13 @@ export const projectStatusLabel = (status: ProjectStatus) =>
 /** Shortens a text without cutting an emoji in half, which the database couldn't store. */
 export const clip = (text: string, max: number) => [...text].slice(0, max).join('');
 
+/** A text on one line and not too long, for a notification: the server refuses a change with one of over 2,000 characters. */
+export function brief(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const cut = clip(line, max);
+  return cut === line ? line : `${cut.trimEnd()}…`;
+}
+
 /** "Ana, Ben and Eva" */
 export const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 

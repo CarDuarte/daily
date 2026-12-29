@@ -12,6 +12,15 @@ export interface Suggestion {
   reasons: string[];
 }
 
+/**
+ * Which tasks are on a plan, for whatever day. One that is still open in an archived project isn't;
+ * what was finished there stays part of its day.
+ */
+export function planned({ projects, settings }: DB): (task: Task) => boolean {
+  const archived = new Set(projects.filter((p) => p.status === 'archived').map((p) => p.id));
+  return (t) => t.plannedFor !== null && (isDone(settings, t) || !archived.has(t.projectId));
+}
+
 const openProjects = (db: DB) => new Set(db.projects.filter((p) => p.status === 'active').map((p) => p.id));
 
 /** Statuses for work that can't go on, by their usual names. */

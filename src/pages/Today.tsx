@@ -32,7 +32,8 @@ import {
   weekday,
   WEEKDAY_NAMES,
 } from '../lib/dates';
-import { suggestForToday } from '../lib/insights';
+import { plain, wordsOf } from '../lib/filter';
+import { planned, suggestForToday } from '../lib/insights';
 import { byOrder, isDone, priorityRank, routineAppliesOn, routineStreak } from '../lib/logic';
 import { isMine } from '../lib/people';
 import { type DueSubtask, dueSubtasks } from '../lib/subtasks';
@@ -137,11 +138,12 @@ function PlanCard({ date }: { date: string }) {
     priorityRank(settings, a.priorityId) - priorityRank(settings, b.priorityId) ||
     byOrder(a, b);
 
-  const planned = db.tasks.filter((t) => t.plannedFor === date).sort(byPlan);
-  const plannedIds = new Set(planned.map((t) => t.id));
+  const plans = db.tasks.filter(planned(db));
+  const onDay = plans.filter((t) => t.plannedFor === date).sort(byPlan);
+  const plannedIds = new Set(onDay.map((t) => t.id));
   const mine = (t: Task) => !isDone(settings, t) && !archived.has(t.projectId) && isMine(settings, t, me.id);
   const open = (t: Task) => !plannedIds.has(t.id) && mine(t);
-  const left = isToday ? db.tasks.filter((t) => !isDone(settings, t) && t.plannedFor !== null && t.plannedFor < date).sort(byPlan) : [];
+  const left = isToday ? plans.filter((t) => !isDone(settings, t) && t.plannedFor! < date).sort(byPlan) : [];
   const leftIds = new Set(left.map((t) => t.id));
   const overdue = isToday ? db.tasks.filter((t) => open(t) && !leftIds.has(t.id) && t.dueDate !== null && t.dueDate < date).sort(byPlan) : [];
   const due = db.tasks.filter((t) => open(t) && !leftIds.has(t.id) && t.dueDate === date).sort(byPlan);
@@ -150,10 +152,10 @@ function PlanCard({ date }: { date: string }) {
   const subtasksDue = subtasks.filter((s) => s.dueDate === date);
   const suggested = isToday ? suggestForToday(db, me.id, date) : [];
   const finished = db.tasks.filter((t) => !plannedIds.has(t.id) && completedOn(t, settings, date) && isMine(settings, t, me.id));
-  const estimated = planned.filter((t) => !isDone(settings, t)).reduce((sum, t) => sum + (t.estimateHours ?? 0) * 60, 0);
+  const estimated = onDay.filter((t) => !isDone(settings, t)).reduce((sum, t) => sum + (t.estimateHours ?? 0) * 60, 0);
   const goal = settings.dailyGoalMinutes;
-  const plannedDone = planned.filter((t) => isDone(settings, t)).length;
-  const pct = planned.length ? Math.round((plannedDone / planned.length) * 100) : 0;
+  const plannedDone = onDay.filter((t) => isDone(settings, t)).length;
+  const pct = onDay.length ? Math.round((plannedDone / onDay.length) * 100) : 0;
 
   return (
     <section className="card">
@@ -161,7 +163,7 @@ function PlanCard({ date }: { date: string }) {
         <div>
           <h2>Plan</h2>
           <p className="card-sub">
-            {planned.length ? `${plannedDone} of ${planned.length} planned tasks done` : 'What do you want to get done?'}
+            {onDay.length ? `${plannedDone} of ${onDay.length} planned tasks done` : 'What do you want to get done?'}
             {estimated > 0 && (
               <span className={goal && estimated > goal ? 'tone-overdue' : ''}>
                 {' · '}
@@ -170,7 +172,7 @@ function PlanCard({ date }: { date: string }) {
             )}
           </p>
         </div>
-        {planned.length > 0 && (
+        {onDay.length > 0 && (
           <div className="head-meter">
             <ProgressBar value={pct} label="Planned tasks done" />
             <span className="num">{pct}%</span>
@@ -178,9 +180,9 @@ function PlanCard({ date }: { date: string }) {
         )}
       </header>
       <QuickAdd date={date} />
-      {planned.length > 0 ? (
+      {onDay.length > 0 ? (
         <div className="task-list">
-          {planned.map((t) => (
+          {onDay.map((t) => (
             <TaskLine
               key={t.id}
               task={t}
@@ -339,7 +341,7 @@ function QuickAdd({ date }: { date: string }) {
 function TaskPicker({ date, onPicked }: { date: string; onPicked: () => void }) {
   const db = useDb();
   const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
+  const words = wordsOf(query);
   const projectById = new Map(db.projects.map((p) => [p.id, p]));
   const candidates = db.tasks
     .filter(
@@ -347,7 +349,7 @@ function TaskPicker({ date, onPicked }: { date: string; onPicked: () => void }) 
         !isDone(db.settings, t) &&
         t.plannedFor !== date &&
         projectById.get(t.projectId)?.status !== 'archived' &&
-        (!q || t.title.toLowerCase().includes(q)),
+        words.every((word) => plain(t.title).includes(word)),
     )
     .sort(
       (a, b) =>

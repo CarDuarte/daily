@@ -4,7 +4,7 @@
 
 import type { Automation, Changes, DB, Notice, Project, Task, Update } from '../types';
 import { type Context, type Message, runOnChanges } from './automations';
-import { clip, isDone, statusOf } from './logic';
+import { brief, isDone, statusOf } from './logic';
 import { whoHears } from './mentions';
 import { accountOf } from './people';
 import { nextOccurrence } from './repeat';
@@ -64,13 +64,6 @@ function deleteUpdates(db: DB, changes: Changes): Changes {
   return updates.length ? { ...changes, del: [...changes.del, ...updates.map((u) => ({ c: 'updates' as const, id: u.id }))] } : changes;
 }
 
-/** A text on one line and not too long: the server refuses a change with a notification of over 2,000 characters. */
-function brief(text: string, max: number): string {
-  const line = text.replace(/\s+/g, ' ').trim();
-  const cut = clip(line, max);
-  return cut === line ? line : `${cut.trimEnd()}…`;
-}
-
 /** Tells people when someone else gives them a task, changes the status of theirs, writes on it or to them, or shares a project. */
 function changesToTellOthers(db: DB, changes: Changes, { me, myName, newId }: Context): Message[] {
   const tasks = new Map(db.tasks.map((t) => [t.id, t]));
@@ -86,7 +79,7 @@ function changesToTellOthers(db: DB, changes: Changes, { me, myName, newId }: Co
       if (!project.members || (before && !before.members)) continue;
       for (const to of project.members) {
         if (to !== me && !before?.members?.includes(to)) {
-          const text = `${myName} shared the project “${project.name}” with you`;
+          const text = `${myName} shared the project “${brief(project.name, 80)}” with you`;
           messages.push({ to, id: newId(), kind: 'shared', text, taskId: null, projectId: project.id });
         }
       }
@@ -120,7 +113,8 @@ function changesToTellOthers(db: DB, changes: Changes, { me, myName, newId }: Co
       continue;
     }
     for (const { task } of list) {
-      const text = kind === 'assigned' ? `assigned you “${task.title}”` : `changed “${task.title}” to ${statusOf(db.settings, task.statusId).name}`;
+      const title = brief(task.title, 200);
+      const text = kind === 'assigned' ? `assigned you “${title}”` : `changed “${title}” to ${brief(statusOf(db.settings, task.statusId).name, 80)}`;
       messages.push({ to, id: newId(), kind, text: `${myName} ${text}`, taskId: task.id, projectId: task.projectId });
     }
   }

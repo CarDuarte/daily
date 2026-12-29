@@ -95,7 +95,10 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
   const found: { start: number; end: number; token: Token }[] = [];
   let rest = input;
 
-  /** Looks for a pattern standing on its own; `accept` returns its meaning in words, or null for "just text". */
+  /**
+   * Looks for a pattern standing on its own; `accept` returns its meaning in words, or null for "just text".
+   * Punctuation may follow, as in "@ana, today": a pattern that ends in "+?" leaves it out.
+   */
   const take = (kind: TokenKind, pattern: string, accept: (m: RegExpExecArray) => string | null, all = false) => {
     const re = new RegExp(`(?<=^|\\s)(?:${pattern})(?=[,.;!?]*(?:\\s|$))`, 'gi');
     for (let m = re.exec(rest); m; m = re.exec(rest)) {
@@ -132,14 +135,14 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
     });
   }
 
-  take('estimate', '~(\\S+)', (m) => {
+  take('estimate', '~(\\S+?)', (m) => {
     const minutes = /^\d+([.,]\d+)?$/.test(m[1]) ? Number(m[1].replace(',', '.')) * 60 : parseDuration(m[1]);
     if (!minutes) return null;
     result.estimateHours = Math.round((minutes / 60) * 100) / 100;
     return `${result.estimateHours} h`;
   });
 
-  take('priority', '!(\\S+)', (m) => {
+  take('priority', '!(\\S+?)', (m) => {
     const wanted = plain(m[1]);
     const priority = settings.priorities.find((p) => plain(p.name).startsWith(wanted)) ?? settings.priorities[Number(wanted) - 1];
     if (!priority) return null;
@@ -149,7 +152,7 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
 
   const startsWithWord = (name: string, wanted: string) => plain(name).split(/\s+/).some((word) => word.startsWith(wanted));
 
-  take('owner', '@(\\S+)', (m) => {
+  take('owner', '@(\\S+?)', (m) => {
     const wanted = plain(m[1]);
     const person = settings.people.find((p) => plain(p.name) === wanted) ?? settings.people.find((p) => startsWithWord(p.name, wanted));
     if (!person) return null;
@@ -157,7 +160,7 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
     return person.name;
   });
 
-  take('project', '/(\\S+)', (m) => {
+  take('project', '/(\\S+?)', (m) => {
     const wanted = plain(m[1]);
     const open = db.projects.filter((p) => p.status === 'active' || p.status === 'on_hold').sort(byOrder);
     const project = open.find((p) => plain(p.name).startsWith(wanted)) ?? open.find((p) => startsWithWord(p.name, wanted));
@@ -177,6 +180,7 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
   result.tokens = found.sort((a, b) => a.start - b.start).map((f) => f.token);
   result.title = rest
     .replace(/([,;])\s*\u0000+\s*[,;]/g, '$1')
+    .replace(/[,;]\s*\u0000+(?=[.!?])/g, '')
     .replace(/\s*\u0000+(?=[,.;!?])/g, '')
     .replace(/[\u0000\s]+/g, ' ')
     .replace(/^[\s,;]+|[\s,;]+$/g, '');

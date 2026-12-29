@@ -7,7 +7,7 @@ import { type Context, type Message, runOnChanges, runOnDates } from './automati
 import { addDays, toKey } from './dates';
 import { deliver } from './effects';
 import { newId, stableId } from './ids';
-import { isDone } from './logic';
+import { brief, isDone } from './logic';
 import { isMine, personOf } from './people';
 import { countWork, dueSubtasks } from './subtasks';
 import { applyChanges, fromServer, recordOf, toStore } from './wire';
@@ -37,8 +37,8 @@ export function dueReminder(db: DB, { me, today, now, accounts }: Context): Noti
   const yesterday = addDays(today, -1);
   const mine = db.tasks.filter((t) => !isDone(db.settings, t) && !archived.has(t.projectId) && isMine(db.settings, t, me));
   const work = [
-    ...mine.map((task) => ({ task, name: `“${task.title}”`, dueDate: task.dueDate, part: false })),
-    ...dueSubtasks(mine, db.settings).map(({ task, subtask, dueDate }) => ({ task, name: `“${subtask.title}” in “${task.title}”`, dueDate, part: true })),
+    ...mine.map((task) => ({ task, name: `“${brief(task.title, 200)}”`, dueDate: task.dueDate, part: false })),
+    ...dueSubtasks(mine, db.settings).map(({ task, subtask, dueDate }) => ({ task, name: `“${brief(subtask.title, 200)}” in “${brief(task.title, 200)}”`, dueDate, part: true })),
   ];
   const due = work.filter((w) => w.dueDate === today);
   const late = work.filter((w) => w.dueDate === yesterday);

@@ -19,6 +19,7 @@ import { deleteView, discardTimer, logout, openNewProject, startTimer, stopTimer
 import { toneOf } from '../lib/colors';
 import { diffDays, formatClock, formatDate, formatMinutes, formatRelativeInline, todayKey } from '../lib/dates';
 import { matcher, readFilter } from '../lib/filter';
+import { planned } from '../lib/insights';
 import { byOrder, isDone, projectProgress } from '../lib/logic';
 import { isMine } from '../lib/people';
 import { hrefOf, type Route, useQuery, useRoute } from '../router';
@@ -54,7 +55,8 @@ function useNavItems(): NavItem[] {
   const { settings } = db;
   const today = todayKey();
   const visibleProjectIds = new Set(db.projects.filter((p) => p.status !== 'archived').map((p) => p.id));
-  const plannedOpen = db.tasks.filter((t) => t.plannedFor === today && !isDone(settings, t)).length;
+  const onPlan = planned(db);
+  const plannedOpen = db.tasks.filter((t) => t.plannedFor === today && !isDone(settings, t) && onPlan(t)).length;
   const overdue = db.tasks.filter(
     (t) => t.dueDate && t.dueDate < today && !isDone(settings, t) && visibleProjectIds.has(t.projectId) && isMine(settings, t, me.id),
   ).length;

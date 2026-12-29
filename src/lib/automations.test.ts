@@ -180,6 +180,18 @@ describe('automations on a date', () => {
     ]);
   });
 
+  it('rest while their project is archived, and don’t make up for that time later', () => {
+    const create = { do: 'create' as const, title: 'Check backups', groupId: null, ownerId: null, priorityId: null, dueInDays: 0 };
+    const db = setup([{ projectId: 'p', when: { on: 'schedule', every: 'day', day: 1 }, then: [create, { do: 'notify', to: 'p-ben', text: 'Check them' }], checkedOn: '2026-10-30' }], []);
+    const status = (from: DB, value: Project['status']): DB => ({ ...from, projects: from.projects.map((p) => (p.id === 'p' ? { ...p, status: value } : p)) });
+    const archived = status(db, 'archived');
+    const outcome = runOnDates(archived, context())!;
+    expect([outcome.ran, outcome.messages, outcome.changes.put.map((p) => p.c)]).toEqual([[], [], ['automations']]);
+    const back = status(applyChanges(archived, outcome.changes), 'active');
+    expect(runOnDates(back, context())).toBeNull();
+    expect(applyChanges(back, runOnDates(back, context({ today: '2026-11-04' }))!.changes).tasks.map((t) => t.dueDate)).toEqual(['2026-11-04']);
+  });
+
   it('know their days', () => {
     const at = (every: 'day' | 'weekday' | 'week' | 'month', day: number, date: string) => occursOn({ on: 'schedule', every, day }, date);
     expect([at('weekday', 0, '2026-11-07'), at('weekday', 0, TODAY)]).toEqual([false, true]);
@@ -272,6 +284,17 @@ describe('what a change brings along', () => {
     expect(withEffects(db, many, context()).changes.notify!.map((n) => n.d.text)).toEqual(['Ana assigned you 4 tasks']);
     expect(withEffects(db, many, context({ me: 'ben' })).changes.notify ?? []).toEqual([]);
     expect(withEffects(db, many, context({ accounts: false })).changes.notify).toBeUndefined();
+  });
+
+  it('shortens long names in what it tells people, because the server refuses a notification that is too long', () => {
+    const db = setup([], [{ title: 'word '.repeat(500) }]);
+    const given = withEffects(db, edit(db, { ownerId: 'p-ben' }), context()).changes.notify!;
+    expect(given[0].d.text).toBe(`Ana assigned you “${'word '.repeat(40).trim()}…”`);
+    const mine = withEffects(applyChanges(db, edit(db, { ownerId: 'p-ben' })), edit(db, { ownerId: 'p-ben', statusId: 'stuck' }), context()).changes.notify!;
+    expect(mine[0].d.text).toMatch(/^Ana changed “word .*…” to Stuck$/);
+    const shared: Changes = { put: [{ c: 'projects', d: { ...db.projects[0], name: 'x'.repeat(3000), members: ['ana', 'ben'] } as Project }], del: [] };
+    const hidden = applyChanges(db, { put: [{ c: 'projects', d: { ...db.projects[0], members: ['ana'] } as Project }], del: [] });
+    expect(withEffects(hidden, shared, context()).changes.notify![0].d.text.length).toBeLessThan(200);
   });
 
   it('tells people what others write on their tasks, and whoever is mentioned', () => {

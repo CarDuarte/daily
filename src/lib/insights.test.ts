@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DB, Task, Update } from '../types';
 import { matcher, readFilter } from './filter';
-import { finishedPerWeek, linksIn, needsAttention, suggestForToday } from './insights';
+import { finishedPerWeek, linksIn, needsAttention, planned, suggestForToday } from './insights';
 import { buildSeed, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
 import { buildReport, rangeOf, toHtml, toMarkdown } from './report';
 import { toReview } from './review';
@@ -52,6 +52,13 @@ describe('suggestions for today', () => {
       { ...urgent, ownerId: 'ana', title: 'mine' },
     ]);
     expect(suggestForToday(db, 'me', TODAY).map((s) => s.task.title)).toEqual(['mine']);
+  });
+});
+
+describe('a plan', () => {
+  it('leaves out what is still open in an archived project, and keeps what was finished there', () => {
+    const db = setup([{ plannedFor: TODAY }, { plannedFor: '2026-10-30', projectId: 'old' }, done('2026-10-30', { plannedFor: '2026-10-30', projectId: 'old' }), {}]);
+    expect(db.tasks.filter(planned(db)).map((t) => t.id)).toEqual(['t0', 't2']);
   });
 });
 
@@ -158,6 +165,16 @@ describe('reports', () => {
     const lastWeek = buildReport(db, { range: rangeOf('week', 1, TODAY, 1), by: 'project', today: TODAY });
     expect(lastWeek.sections.map((s) => [s.key, s.count])).toEqual([['done', 1]]);
     expect(buildReport(db, { range: week, by: 'project', today: TODAY, ownerId: 'ben' }).sections[0].count).toBe(0);
+  });
+
+  it('keep what was done in a project that was archived since, but not what is still open there', () => {
+    const old = { projectId: 'old' };
+    const archived: DB = {
+      ...setup([done('2026-11-02', old), { ...old, statusId: 'working' }, { ...old, dueDate: '2026-11-04' }, { ...old, title: 'Asked around' }]),
+      updates: [{ id: 'u', taskId: 't3', projectId: 'old', by: null, text: 'Nobody uses it', createdAt: at('2026-11-02'), updatedAt: at('2026-11-02') }],
+    };
+    const { sections } = buildReport(archived, { range: week, by: 'project', today: TODAY });
+    expect(sections.map((s) => [s.key, s.groups.flatMap((g) => g.items.map((i) => i.title))])).toEqual([['done', ['T0']], ['active', []], ['updated', ['Asked around']], ['next', []]]);
   });
 
   it('list the updates of their period under the tasks, once each and in the order they were written', () => {

@@ -317,7 +317,8 @@ export function runOnDates(db: DB, context: Context): Outcome | null {
       const day = addDays(today, -back);
       if (rule.since && day < rule.since) continue;
       if (when.on === 'schedule') {
-        if (!occursOn(when, day)) continue;
+        // Days that pass while its project is archived aren't made up for later either.
+        if (!occursOn(when, day) || archived.has(rule.projectId ?? '')) continue;
         carryOut(rule, null, draft, day);
         count(rule);
         continue;

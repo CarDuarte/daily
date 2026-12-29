@@ -19,7 +19,7 @@ import {
   startOfWeek,
   todayKey,
 } from '../lib/dates';
-import { finishedPerWeek, needsAttention } from '../lib/insights';
+import { finishedPerWeek, needsAttention, planned } from '../lib/insights';
 import { byOrder, isDone, priorityRank, projectProgress, routineAppliesOn, statusOf } from '../lib/logic';
 import { dueDatesOf, dueSubtasks } from '../lib/subtasks';
 import { hrefOf } from '../router';
@@ -118,7 +118,8 @@ export function HomePage() {
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || priorityRank(settings, a.task.priorityId) - priorityRank(settings, b.task.priorityId))
     .slice(0, 8);
 
-  const plannedToday = db.tasks.filter((t) => t.plannedFor === today);
+  const onPlan = planned(db);
+  const plannedToday = db.tasks.filter((t) => t.plannedFor === today && onPlan(t));
   const plannedDone = plannedToday.filter((t) => isDone(settings, t)).length;
   const routinesToday = db.routines.filter((r) => routineAppliesOn(r, today));
   const routinesDone = routinesToday.filter((r) => db.routineChecks[today]?.includes(r.id)).length;

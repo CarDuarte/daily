@@ -65,7 +65,9 @@ export function buildReport(db: DB, { range, by, today, ownerId = null, projectI
   const { settings } = db;
   const { from, to } = range;
   const projects = new Map(db.projects.map((p) => [p.id, p]));
-  const tasks = db.tasks.filter((t) => projects.get(t.projectId)?.status !== 'archived' && (!ownerId || t.ownerId === ownerId) && (!projectId || t.projectId === projectId));
+  const all = db.tasks.filter((t) => (!ownerId || t.ownerId === ownerId) && (!projectId || t.projectId === projectId));
+  // What was done stays part of its week when the project is archived later. What is open there isn't work any more.
+  const tasks = all.filter((t) => projects.get(t.projectId)?.status !== 'archived');
 
   /** Sorts tasks under the project or person they belong to, in the order those have elsewhere. */
   const grouped = (list: Task[], detail: (t: Task) => string) => {
@@ -85,7 +87,7 @@ export function buildReport(db: DB, { range, by, today, ownerId = null, projectI
       .filter((g) => g.items.length);
   };
 
-  const done = tasks
+  const done = all
     .filter((t) => t.completedAt && isDone(settings, t) && isoToKey(t.completedAt) >= from && isoToKey(t.completedAt) <= to)
     .sort((a, b) => a.completedAt!.localeCompare(b.completedAt!));
   const byPriority = (a: Task, b: Task) => priorityRank(settings, a.priorityId) - priorityRank(settings, b.priorityId) || byOrder(a, b);
@@ -110,9 +112,9 @@ export function buildReport(db: DB, { range, by, today, ownerId = null, projectI
   const line = ({ id, by: writer, text, createdAt }: Update) => ({
     id, text, detail: [writer && nameOf(settings, accounts, writer), formatDate(isoToKey(createdAt))].filter(Boolean).join(', '),
   });
-  const written = new Map(tasks.filter((t) => inPeriod(t).length).map((t) => [t.id, inPeriod(t).map(line).reverse()]));
+  const written = new Map(all.filter((t) => inPeriod(t).length).map((t) => [t.id, inPeriod(t).map(line).reverse()]));
   const listed = new Set(current ? [...done, ...active] : done);
-  const updated = tasks.filter((t) => written.has(t.id) && !listed.has(t)).sort(byPriority);
+  const updated = all.filter((t) => written.has(t.id) && !listed.has(t)).sort(byPriority);
   if (updated.length) sections.splice(current ? 2 : 1, 0, { key: 'updated', title: 'Also worked on', groups: grouped(updated, () => ''), count: updated.length });
   for (const item of sections.filter((s) => s.key !== 'next').flatMap((s) => s.groups.flatMap((g) => g.items))) item.updates = written.get(item.id);
 
