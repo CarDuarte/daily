@@ -19,7 +19,8 @@ import { linksIn } from '../lib/insights';
 import { byOrder, effectiveProgress, isDone, ownerOf, priorityOf, priorityRank, statusOf } from '../lib/logic';
 import { describeRepeat, repeatFrom } from '../lib/repeat';
 import { hrefOf } from '../router';
-import { openTaskAtom, sessionAtom, useAtom, useDb } from '../state';
+import { openTaskAtom, sessionAtom, useAtom, useDb, useMe } from '../state';
+import { readDraft } from '../sync/drafts';
 import type { Repeat, Task } from '../types';
 import { FilesSection, useFileDrop } from './Files';
 import { TagSuggestions } from './Selection';
@@ -51,8 +52,11 @@ function TaskPanel({ id }: { id: string }) {
   const task = db.tasks.find((t) => t.id === id);
   const close = () => openTask(null);
   useEscape(close);
+  const me = useMe();
   useEffect(() => {
-    if (!task) openTask(null);
+    if (task) return;
+    if (readDraft(`${me.id}.${id}`)) toast('This task was deleted or is no longer shared with you, so your unfinished update can’t be added.', 'error');
+    openTask(null);
   }, [task]);
   if (!task) return null;
   return createPortal(

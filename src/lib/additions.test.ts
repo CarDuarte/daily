@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Automation, DB, Group, Project, Settings, Task, Update } from '../types';
-import { type Adder, additions, describeAdding } from './additions';
+import { type Adder, additions, describeAdding, describeLeftOut } from './additions';
 import { activityDefaults, automationDefaults, buildSeed, groupDefaults, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
 import { applyChanges, toStore } from './wire';
 
@@ -133,7 +133,8 @@ describe('adding a file', () => {
     more.tasks.push(task('d', 'home', 'g1'));
     more.updates.push(update('more on a', 'a'), update('on d', 'd'));
     const next = add(shared, more);
-    expect([next.added.projects, next.added.tasks, next.added.updates]).toEqual([1, 1, 1]);
+    expect([next.added.projects, next.added.tasks, next.added.updates, next.updatesLeftOut]).toEqual([1, 1, 1, 1]);
+    expect(describeAdding(next, true)).toMatch(/ 1 update is left out, because other people see its task\.$/);
     const copy = named(next.after.projects, 'home (imported)');
     expect(next.after.updates.at(-1)).toMatchObject({ text: 'on d', taskId: titled(next.after, 'd').id, projectId: copy.id });
     expect([copy.members, titled(next.after, 'd').projectId]).toEqual([['owner'], copy.id]);
@@ -255,6 +256,15 @@ describe('automations in a file', () => {
     const shared = { ...atHome(), projects: [project('team')], groups: [], tasks: [], automations: [rule('new', { projectId: 'team', then: [{ do: 'add-tag', value: 'z' }] })] };
     const { after, leftOut } = add(online(), shared);
     expect([after.automations, after.projects.length, leftOut]).toEqual([[], 3, 1]);
+  });
+
+  it('are mentioned when there is nothing else in the file that could be added', () => {
+    const only = { ...atHome(), projects: [project('team')], groups: [group('team-g', 'team')], tasks: [task('team-t', 'team', 'team-g')], updates: ['one', 'two'].map((id) => update(id, 'team-t')), automations: [rule('all', { when: { on: 'created' } })], activities: [], routines: [], routineChecks: {}, dayNotes: {}, settings: { ...atHome().settings, views: [] } };
+    const adding = additions(online(), only, adder);
+    expect([adding.changes.put, describeLeftOut(adding)]).toEqual([
+      [], '1 automation is left out, because it would also work on other people’s projects. 2 updates are left out, because other people see their tasks.',
+    ]);
+    expect(describeLeftOut(additions(online(), { ...only, updates: [], automations: [] }, adder))).toBe('');
   });
 
   it('all come along when nobody else is there', () => {

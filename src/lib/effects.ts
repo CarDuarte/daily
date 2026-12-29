@@ -8,6 +8,7 @@ import { clip, isDone, statusOf } from './logic';
 import { whoHears } from './mentions';
 import { accountOf } from './people';
 import { nextOccurrence } from './repeat';
+import { updatesOn } from './updates';
 
 export interface Effects {
   changes: Changes;
@@ -56,10 +57,10 @@ function addNextOccurrences(db: DB, changes: Changes, { today, now, newId }: Con
   return next.length ? { changes: { ...changes, put: [...put, ...next.map((d) => ({ c: 'tasks' as const, d }))] }, next } : { changes, next };
 }
 
-/** Adds the updates of deleted tasks. They come after the tasks, so bringing them back begins with those too. */
+/** Adds the updates that are with deleted tasks. They come after the tasks, so bringing them back begins with those too. */
 function deleteUpdates(db: DB, changes: Changes): Changes {
-  const tasks = new Set(changes.del.filter((x) => x.c === 'tasks').map((x) => x.id));
-  const updates = tasks.size ? db.updates.filter((u) => tasks.has(u.taskId)) : [];
+  const deleted = new Set(changes.del.filter((x) => x.c === 'tasks').map((x) => x.id));
+  const updates = deleted.size ? db.tasks.filter((t) => deleted.has(t.id)).flatMap(updatesOn(db.updates)) : [];
   return updates.length ? { ...changes, del: [...changes.del, ...updates.map((u) => ({ c: 'updates' as const, id: u.id }))] } : changes;
 }
 

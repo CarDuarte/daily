@@ -115,7 +115,7 @@ const LOCK_SPACES_SQL = 'select space from daily_spaces order by space collate "
 
 const NEW_EPOCH_SQL = `update daily_spaces set epoch = epoch + 1 where space = '${TEAM}'`;
 
-// The rows `r` of a batch are { s: space, c: collection, p: project, d: record }.
+// The rows `r` of a batch are { s: space, c: collection, p: project, d: record }, and patch: true for single fields.
 
 /** Who may see the project in row `r`; null means everyone. */
 const MEMBERS = `case when r->>'c' = 'projects' and jsonb_typeof(r->'d'->'members') = 'array' then r->'d'->'members' end`;
@@ -176,14 +176,15 @@ from answer`;
 // The next three return what they stored, so the browser hears what was refused.
 
 // Whole records: new ones, and deleted ones brought back.
-const UPSERT_SQL = `insert into daily_data (space, collection, id, project_id, members, version, data)
+const upsertSql = (rows) => `insert into daily_data (space, collection, id, project_id, members, version, data)
 select r->>'s', r->>'c', r->'d'->>'id', r->>'p', ${MEMBERS}, s.version, r->'d'
-from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
+from ${rows} join daily_spaces as s on s.space = r->>'s'
 where ${MAY_ENTER} and ${HAS_SOMEONE}
 on conflict (space, collection, id) do update
 set data = excluded.data, project_id = excluded.project_id, members = excluded.members, version = excluded.version, updated_at = now()
 where daily_data.project_id is null or daily_data.project_id not in (${HIDDEN})
 returning collection, id`;
+const UPSERT_SQL = upsertSql('jsonb_array_elements($2::jsonb) as r');
 
 // Single fields, so people who change different things about a record don't undo each other's
 // work. Deleted records stay deleted. A row without `p` leaves the record in its project.
@@ -205,34 +206,35 @@ set data = coalesce(daily_data.data, '{}') || excluded.data, version = excluded.
 returning collection, id`;
 
 /**
- * The project a task is in, or null when this person can't see it. This looks up one task at a time
- * on purpose: right after many records were stored, a join of them all can take minutes.
+ * The project of the task with this id, or null when this person can't see it. This looks up one task
+ * at a time on purpose: right after many records were stored, a join of them all can take minutes.
  */
-const projectOfTask = (id) => `(
-  select t.project_id from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = ${id} and t.data is not null and ${visible('t')}
+const projectOfTask = (id, exists = 't.data is not null') => `(
+  select t.project_id from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = ${id} and ${exists} and ${visible('t')}
 )`;
 
 // An update always is in the project of its task, because that decides who sees it. So when a task
-// moves, the updates that are with it go along, also those that whoever moves it doesn't know of.
-// This comes before the tasks themselves move, and `r` are the tasks.
+// moves, the updates that are with it go along, also those that whoever moves it doesn't know of. The
+// same goes for a deleted task that is brought back somewhere else. This comes before the tasks
+// themselves are stored, and `r` are the tasks.
 const TAKE_ALONG_SQL = `with moved as materialized (
-  select r->'d'->>'id' as id, ${projectOfTask("r->'d'->>'id'")} as source, r->>'p' as target from jsonb_array_elements($2::jsonb) as r where ${MAY_ENTER}
+  select r->'d'->>'id' as id, ${projectOfTask("r->'d'->>'id'", "(t.data is not null or not r ? 'patch')")} as source, r->>'p' as target
+  from jsonb_array_elements($2::jsonb) as r where ${MAY_ENTER}
 )
 update daily_data as u set project_id = m.target, data = u.data || jsonb_build_object('projectId', m.target), version = s.version, updated_at = now()
 from moved as m, daily_spaces as s
 where m.source <> m.target and s.space = '${TEAM}'
   and u.space = '${TEAM}' and u.collection = 'updates' and u.project_id = m.source and u.data is not null and u.data->>'taskId' = m.id`;
 
-// Whoever writes an update may not know yet that its task has moved, so it goes where that is now. `r`
-// are the updates. For a task this person can't see nothing happens: then the update isn't with it,
-// and the app shows it to nobody.
-const PLACE_SQL = `with written as materialized (
-  select r->'d'->>'id' as id, r->>'p' as source, ${projectOfTask("r->'d'->>'taskId'")} as target from jsonb_array_elements($2::jsonb) as r
-)
-update daily_data as u set project_id = w.target, data = u.data || jsonb_build_object('projectId', w.target), version = s.version, updated_at = now()
-from written as w, daily_spaces as s
-where w.source <> w.target and s.space = '${TEAM}'
-  and u.space = '${TEAM}' and u.collection = 'updates' and u.id = w.id and u.project_id = w.source and u.data is not null and ${visible('u')}`;
+// Whoever writes an update may not know yet that its task has moved, so it is stored where that is now.
+// For a task this person can't see it stays where they thought it was. Then it isn't with its task,
+// and the app shows it to nobody. Without "materialized" this would look up each task several times.
+const UPSERT_UPDATES_SQL = upsertSql(`(
+  with written as materialized (
+    select w, coalesce(${projectOfTask("w->'d'->>'taskId'")}, w->>'p') as place from jsonb_array_elements($2::jsonb) as w
+  )
+  select w || jsonb_build_object('p', place, 'd', w->'d' || jsonb_build_object('projectId', place)) as r from written
+) as placed`);
 
 // $2 is a list of { s: space, c: collection, id }.
 const DELETE_SQL = `update daily_data as t set data = null, version = s.version, updated_at = now()
@@ -240,21 +242,24 @@ from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r-
 where t.space = r->>'s' and t.collection = r->>'c' and t.id = r->>'id' and t.data is not null and ${visible('t')}`;
 
 // Whatever is still in a deleted project goes with it, also what the person deleting didn't know of.
+// Only updates wait for a day (see DELETE_LEFT_BEHIND_SQL): a browser that doesn't know them couldn't
+// bring them back.
 const DELETE_CONTENTS_SQL = `update daily_data as t set data = null, version = s.version, updated_at = now()
 from daily_spaces as s
-where s.space = '${TEAM}' and t.space = '${TEAM}' and t.data is not null and t.collection <> 'projects'
+where s.space = '${TEAM}' and t.space = '${TEAM}' and t.data is not null and t.collection not in ('projects', 'updates')
   and t.project_id in (select value from jsonb_array_elements_text($1::jsonb))
   and exists (select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and p.id = t.project_id and p.data is null)`;
 
-// $2 is a list of { to, d }. Nobody hears about a project they can't see.
+// $2 is a list of { to, d }. Nobody hears about a project they can't see, or from someone who can't.
+// The project is the one the browser knew, and the one where the task is by now.
 const NOTIFY_SQL = `insert into daily_data (space, collection, id, version, data)
 select a.id, 'inbox', n->'d'->>'id', s.version, (n->'d') || jsonb_build_object('from', $1::text, 'read', false)
 from jsonb_array_elements($2::jsonb) as n
 join daily_accounts as a on a.id = n->>'to'
 join daily_spaces as s on s.space = a.id
 where not exists (
-  select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and p.id = n->'d'->>'projectId'
-    and not (p.members ? a.id)
+  select 1 from daily_data as p where p.space = '${TEAM}' and p.collection = 'projects' and not (p.members ? a.id and p.members ? $1::text)
+    and p.id in (n->'d'->>'projectId', (select t.project_id from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = n->'d'->>'taskId'))
 )
 on conflict (space, collection, id) do nothing
 returning space`;
@@ -521,19 +526,23 @@ function createStore(userId, { query, transaction, today }) {
     [kind === 'daily' ? pruneSql("kind = 'daily'", KEEP_DAILY_BACKUPS) : pruneSql("kind <> 'daily'", KEEP_OTHER_BACKUPS), [userId]],
   ];
 
-  const toRow = ({ c, d, patch }) => ({ s: spaceOf(c, d.id), c, d, ...(patch && !('projectId' in d) ? {} : { p: projectOf(c, d) }) });
+  const toRow = ({ c, d, patch }) => ({ s: spaceOf(c, d.id), c, d, ...(patch && { patch }), ...(patch && !('projectId' in d) ? {} : { p: projectOf(c, d) }) });
 
-  /** Projects go first, so records can follow into a project that is new or was brought back. */
-  function putStatements(put) {
+  /**
+   * Projects go first, so records can follow into a project that is new or was brought back. Updates
+   * go last, where their tasks are by then. With `asTheyAre` they stay in the project they come with.
+   */
+  function putStatements(put, asTheyAre = false) {
     const rows = (test) => put.filter(test).map(toRow);
     const isProject = ({ c }) => c === 'projects';
+    const isPlaced = ({ c, patch }) => c === 'updates' && !patch && !asTheyAre;
     return [
       [UPSERT_SQL, rows((x) => isProject(x) && !x.patch)],
       [PATCH_SQL, rows((x) => isProject(x) && x.patch)],
       [TAKE_ALONG_SQL, rows((x) => x.c === 'tasks' && 'projectId' in x.d)],
-      [UPSERT_SQL, rows((x) => !isProject(x) && !x.patch)],
+      [UPSERT_SQL, rows((x) => !isProject(x) && !x.patch && !isPlaced(x))],
       [PATCH_SQL, rows((x) => !isProject(x) && x.c !== 'meta' && x.patch)],
-      [PLACE_SQL, rows((x) => x.c === 'updates' && 'projectId' in x.d)],
+      [UPSERT_UPDATES_SQL, rows(isPlaced)],
       [PATCH_META_SQL, rows((x) => x.c === 'meta' && x.patch)],
     ]
       .filter(([, list]) => list.length)
@@ -577,7 +586,7 @@ function createStore(userId, { query, transaction, today }) {
       [NEW_EPOCH_SQL, []],
       safetyCopy,
       ...CLEAR_SQL.map((sql) => [sql, [userId]]),
-      ...putStatements(put),
+      ...putStatements(put, true),
       ...listFiles(put),
       [VERSIONS_SQL, [userId]],
     ]);

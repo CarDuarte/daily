@@ -23,6 +23,8 @@ export interface Adding {
   labels: string[];
   /** Automations that would also work on what other people have. */
   leftOut: number;
+  /** Updates on tasks that other people see by now. */
+  updatesLeftOut: number;
 }
 
 export interface Adder {
@@ -230,12 +232,17 @@ export function additions(here: DB, given: DB, adder: Adder): Adding {
   }
 
   // ---------- updates, also on tasks that are here already, as long as nobody else sees those
+  let updatesLeftOut = 0;
   const findUpdate = finder(here.updates, (u) => u.text);
   const projectOf = new Map([...here.tasks, ...put.filter((p) => p.c === 'tasks').map((p) => p.d as Task)].map((t) => [t.id, t.projectId]));
   for (const u of file.updates) {
     const taskId = taskIds.get(u.taskId);
     const projectId = projectOf.get(taskId ?? '');
-    if (!taskId || !projectId || findUpdate(u) || !(mine.has(projectId) || onlyMine(projects.get(projectId)))) continue;
+    if (!taskId || !projectId || findUpdate(u)) continue;
+    if (!mine.has(projectId) && !onlyMine(projects.get(projectId))) {
+      updatesLeftOut++;
+      continue;
+    }
     const { by, name } = writer(u.by);
     add('updates', { ...u, id: idOf(u.id), taskId, projectId, by, text: name ? `${name}: ${u.text}` : u.text } as Update);
     added.updates++;
@@ -328,7 +335,7 @@ export function additions(here: DB, given: DB, adder: Adder): Adding {
 
   // First, so nothing arrives before the status or person it refers to.
   if (labels.length) put.unshift({ c: 'meta', d: { id: 'settings', ...labelsOf({ ...here.settings, ...lists }) } as WireRecord });
-  return { changes: { put, del: [] }, added, known, labels, leftOut };
+  return { changes: { put, del: [] }, added, known, labels, leftOut, updatesLeftOut };
 }
 
 // ---------- in words
@@ -348,9 +355,19 @@ export const describeAdded = ({ added }: Adding): string =>
     ...count(added.views, 'saved view'),
   ]);
 
+/** What in a file isn't added, and why; empty when nothing is left out. */
+export function describeLeftOut({ leftOut, updatesLeftOut }: Adding): string {
+  return [
+    leftOut > 0 && `${leftOut === 1 ? '1 automation is' : `${leftOut} automations are`} left out, because ${leftOut === 1 ? 'it' : 'they'} would also work on other people’s projects.`,
+    updatesLeftOut > 0 && `${updatesLeftOut === 1 ? '1 update is left out, because other people see its task.' : `${updatesLeftOut} updates are left out, because other people see their tasks.`}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** What adding a file does, to read before saying yes to it. */
 export function describeAdding(adding: Adding, withOthers: boolean): string {
-  const { added, known, labels, leftOut } = adding;
+  const { added, known, labels } = adding;
   const here = listed([...count(known.projects, 'project'), ...count(known.tasks, 'task')]);
   const one = known.projects + known.tasks === 1;
   return [
@@ -358,7 +375,7 @@ export function describeAdding(adding: Adding, withOthers: boolean): string {
     here && `${here} in the file ${one ? 'is' : 'are'} here already and ${one ? 'stays' : 'stay'} as ${one ? 'it is' : 'they are'}.`,
     withOthers && added.projects > 0 && 'Only you will see the new projects, until you share them.',
     labels.length > 0 && `Also added to the statuses, priorities and people${withOthers ? ' that everyone shares' : ''}: ${labels.join(', ')}.`,
-    leftOut > 0 && `${leftOut === 1 ? '1 automation is' : `${leftOut} automations are`} left out, because ${leftOut === 1 ? 'it' : 'they'} would also work on other people’s projects.`,
+    describeLeftOut(adding),
   ]
     .filter(Boolean)
     .join(' ');

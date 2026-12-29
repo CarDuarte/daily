@@ -161,6 +161,16 @@ describe('Postgres storage, shared by several people', () => {
     expect(await updatesOf(ben)).toEqual(['u']);
   });
 
+  it('keeps an update on a task that moved before its old project was deleted, or was closed to the writer', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('a'), project('b'), project('c'), task('t', 'a'), task('t2', 'b')));
+    await ana.apply(change(patch('tasks', { id: 't', projectId: 'c' }), patch('tasks', { id: 't2', projectId: 'c' })));
+    await ana.apply({ put: [patch('projects', { id: 'b', members: ['ana'] })], del: [{ c: 'projects', id: 'a' }] });
+    // Ben was offline all that time. He still sees both tasks.
+    expect((await ben.apply(change(update('one', 't', 'a'), update('two', 't2', 'b')))).refused).toEqual([]);
+    expect([await updatesOf(ana), await updatesOf(ben)]).toEqual([['one', 'two'], ['one', 'two']]);
+  });
+
   it('puts an update where its task is by now, unless the person writing can’t see that any more', async () => {
     const { ana, ben, eva } = await team();
     await ana.apply(change(project('open'), project('p', ['ana', 'eva']), task('t', 'open')));
@@ -174,6 +184,23 @@ describe('Postgres storage, shared by several people', () => {
     await ana.apply(change(patch('tasks', { id: 't', updatedAt: 'later' }), update('from ana', 't')));
     await ana.apply(change(project('p2', ['ana']), patch('tasks', { id: 't', projectId: 'p2' })));
     expect(await updatesOf(ana)).toEqual(['from ana', 'from eva']);
+    // And when she goes back to a backup.
+    await ana.restore(await ana.backup());
+    expect(await updatesOf(ana)).toEqual(['from ana', 'from eva']);
+  });
+
+  it('takes updates along when a deleted task is brought back to where someone had it before it moved', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('a'), project('b'), task('t', 'a'), update('known', 't', 'a')));
+    await ben.apply(change(patch('tasks', { id: 't', projectId: 'b' }), update('from ben', 't', 'b')));
+    // On Ana's screen the task is still in the first project.
+    await ana.apply({ put: [], del: [{ c: 'tasks', id: 't' }, { c: 'updates', id: 'known' }] });
+    await ana.apply(change(task('t', 'a'), update('known', 't', 'a')));
+    expect(await updatesOf(ben)).toEqual(['from ben', 'known']);
+    // An edit of a deleted task doesn't bring it back, so it moves nothing either.
+    await ana.apply({ put: [], del: [{ c: 'tasks', id: 't' }] });
+    await ana.apply(change(patch('tasks', { id: 't', projectId: 'b' })));
+    expect((await ana.state()).collections.updates.map((u) => u.projectId)).toEqual(['a', 'a']);
   });
 
   // Right after many records were stored, the database doesn't know yet how many there are, and
@@ -186,14 +213,20 @@ describe('Postgres storage, shared by several people', () => {
     expect((await ana.state()).collections.updates.filter((u) => u.projectId === 'q')).toHaveLength(3000);
   }, 5000);
 
-  it('deletes all updates of a deleted project, and brings the known ones back on undo', async () => {
-    const { ana, ben } = await team();
-    await ana.apply(change(project('p'), task('t'), update('known', 't')));
+  it('brings back all updates when the deletion of their project is undone, also by a version that doesn’t know them', async () => {
+    const { storage, ana, ben, eva } = await team();
+    await ana.apply(change(project('p', ['ana', 'ben']), task('t'), update('from ana', 't')));
     await ben.apply(change(update('from ben', 't')));
-    await ana.apply({ put: [], del: [{ c: 'projects', id: 'p' }, { c: 'tasks', id: 't' }, { c: 'updates', id: 'known' }] });
-    expect((await ben.state()).collections.updates).toEqual([]);
-    await ana.apply(change(project('p'), task('t'), update('known', 't')));
-    expect(await updatesOf(ben)).toEqual(['known']);
+    await ana.apply(remove('p', 't'));
+    expect([await updatesOf(ana), await updatesOf(ben), (await eva.state()).collections.updates]).toEqual([[], [], []]);
+    await storage.tidy();
+    await ana.apply(change(project('p', ['ana', 'ben']), task('t')));
+    expect(await updatesOf(ben)).toEqual(['from ana', 'from ben']);
+
+    await ana.apply(remove('p', 't'));
+    await database.query(`update daily_data set updated_at = now() - interval '25 hours' where data is null`);
+    await storage.tidy();
+    expect((await ana.state()).collections.updates).toEqual([]);
   });
 
   it('keeps updates a day for a task that was deleted without them, and then deletes them too', async () => {
@@ -259,6 +292,16 @@ describe('Postgres storage, shared by several people', () => {
     await ben.apply(change({ c: 'inbox', d: { id: 'n1', text: 'Assigned to you', read: true } }));
     expect((await ana.apply({ put: [], del: [], notify: [notice('ben')] })).notified).toEqual([]);
     expect(await ben.unread()).toEqual([]);
+  });
+
+  it('delivers no notification about a task to someone who can’t see where it is by now, or from someone who can’t', async () => {
+    const { ana, ben, eva } = await team();
+    await ana.apply(change(project('open'), project('p', ['ana', 'eva']), task('t', 'open')));
+    const notice = (id, to) => ({ to, d: { id, text: 'Written where the task was', taskId: 't', projectId: 'open' } });
+    expect((await eva.apply({ put: [], del: [], notify: [notice('n1', 'ben')] })).notified).toEqual(['ben']);
+    await ana.apply(change(patch('tasks', { id: 't', projectId: 'p' })));
+    expect((await eva.apply({ put: [], del: [], notify: [notice('n2', 'ben'), notice('n3', 'ana')] })).notified).toEqual(['ana']);
+    expect((await ben.apply({ put: [], del: [], notify: [notice('n4', 'ana')] })).notified).toEqual([]);
   });
 
   it('leaves private projects of others alone when making a backup and going back to it', async () => {

@@ -120,7 +120,8 @@ export function stillApplies(current: DB, from: Changes, to: Changes): { changes
     const record = recordOf(current, c, id);
     const was = left.get(`${c}/${id}`);
     if (!was || !record) return !was && !record;
-    return Object.keys(was).every((key) => key === 'updatedAt' || sameValue(record[key], was[key]));
+    // Where an update is only follows from where its task is.
+    return Object.keys(was).every((key) => key === 'updatedAt' || (c === 'updates' && key === 'projectId') || sameValue(record[key], was[key]));
   };
   const put = to.put.filter((p) => untouched(p.c, p.d.id));
   const del = to.del.filter((x) => untouched(x.c, x.id));

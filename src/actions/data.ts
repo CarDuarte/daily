@@ -1,7 +1,8 @@
 // Export, import and backups.
 
-import { additions, describeAdded, describeAdding } from '../lib/additions';
+import { additions, describeAdded, describeAdding, describeLeftOut } from '../lib/additions';
 import { formatTimestamp, todayKey } from '../lib/dates';
+import { updatesOn } from '../lib/updates';
 import { fromServer, toCollections } from '../lib/wire';
 import { accountsAtom, openTaskAtom, sessionAtom, syncAtom, toastsAtom } from '../state';
 import { api } from '../sync/api';
@@ -26,7 +27,9 @@ export function exportData() {
   const current = db();
   // The files themselves can't come along, so their names don't either.
   const tasks = current.tasks.map((t) => ({ ...t, files: [] }));
-  downloadCollections(`daily-export-${todayKey()}.json`, toCollections({ ...current, tasks }));
+  // Neither does what is left of deleted tasks.
+  const updates = tasks.flatMap(updatesOn(current.updates));
+  downloadCollections(`daily-export-${todayKey()}.json`, toCollections({ ...current, tasks, updates }));
 }
 
 /** Opens a CSV in Excel with the right characters, and keeps cells from being run as formulas. */
@@ -63,7 +66,8 @@ export async function importData(file: File): Promise<boolean> {
   const plan = () => additions(db(), imported, { user, accounts: accounts ? accountsAtom.get() : null, today: todayKey() });
   const planned = plan();
   if (!planned.changes.put.length) {
-    toast('Everything in that file is here already.');
+    const leftOut = describeLeftOut(planned);
+    toast(leftOut ? `There is nothing to add. ${leftOut}` : 'Everything in that file is here already.');
     return false;
   }
   if (!(await confirmDialog({ title: 'Add this file?', message: describeAdding(planned, accounts), confirmLabel: 'Add' }))) return false;

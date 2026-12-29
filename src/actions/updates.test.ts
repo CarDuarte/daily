@@ -79,6 +79,14 @@ describe('an update', () => {
     expect(saved).toEqual([]);
   });
 
+  it('can be taken back also when someone moved its task meanwhile', () => {
+    addUpdate(T1, 'New');
+    dbAtom.set(applyChanges(db(), { put: [{ c: 'tasks', patch: true, d: { id: T1, projectId: 'seed-inbox' } as never }], del: [] }));
+    expect(places()).toMatchObject({ u1: 'seed-inbox', u2: 'seed-inbox' });
+    undo();
+    expect(places()).toEqual({ u1: 'seed-inbox', u2: 'seed-inbox', u3: 'seed-tour' });
+  });
+
   it('can be taken back and brought back, with the time of its task', () => {
     const before = db();
     addUpdate(T1, 'New');
@@ -117,6 +125,14 @@ describe('updates follow their task', () => {
     dbAtom.set({ ...db(), updates: [...db().updates, { ...written('theirs', T1), projectId: 'seed-inbox', by: 'eva' }] });
     undo();
     expect(places()).toEqual({ u1: 'seed-tour', u2: 'seed-tour', u3: 'seed-tour', theirs: 'seed-tour' });
+  });
+
+  it('and leave behind what isn’t with it: that is from someone who can’t see it any more', () => {
+    dbAtom.set({ ...db(), updates: [...db().updates, { ...written('stray', T1), projectId: 'seed-inbox' }] });
+    deleteTasks([T1]);
+    expect(places()).toEqual({ u3: 'seed-tour', stray: 'seed-inbox' });
+    undo();
+    expect(places()).toEqual({ u1: 'seed-tour', u2: 'seed-tour', u3: 'seed-tour', stray: 'seed-inbox' });
   });
 
   it('but aren’t touched when it stays in its project, or changes otherwise', () => {

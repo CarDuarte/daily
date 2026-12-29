@@ -174,7 +174,8 @@ that are there already stay as they are, so adding a file twice does no harm, an
 all back. Statuses, priorities and people go by name; missing ones are added to the lists that
 everyone shares, which the question before the import mentions. Who wrote an update goes by name as
 well; someone who has no account here is named in its text. Automations for every project are left
-out when Daily has accounts, because they would work on other people's projects too.
+out when Daily has accounts, because they would work on other people's projects too. So are updates
+on tasks that are here already and that other people see.
 
 If you ever take the whole database back to an earlier moment in Neon, run this there afterwards, so
 browsers load everything again instead of only what is new:
