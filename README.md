@@ -104,6 +104,8 @@ pull requests from this repository get a preview.
   works once and for 7 days. If someone forgets their password, make them a new link the same way.
 - **Forgot the password of the first account?** Nobody can send that one a link. Set a new
   `SETUP_CODE` in Vercel, deploy again, and choose "use a setup code" where you sign in.
+- **Your own email and password** are under Settings > Your account. Changing either takes your
+  current password, so nobody can lock you out from a browser you left open.
 - **A new project is only yours.** To share it, edit it and tick who can see it, or choose
   "Everyone". Projects that others see have a small mark. The server enforces this, not just the
   screen. Someone who sees a project can change everything in it.

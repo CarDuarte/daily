@@ -106,7 +106,8 @@ export const api = {
   recover: (code: string, password: string) => request<{ ok: true }>('POST', '/setup/password', { code, password }),
   checkInvite: (token: string) => request<{ name: string; login: string }>('POST', '/welcome/check', { token }),
   acceptInvite: (token: string, password: string) => request<{ ok: true }>('POST', '/welcome', { token, password }),
-  updateSelf: (name: string, login: string) => request<{ user: User }>('POST', '/account', { name, login }),
+  /** Another login takes the current password. */
+  updateSelf: (self: { name: string; login: string; current?: string }) => request<{ user: User }>('POST', '/account', self),
   changePassword: (current: string, next: string) => request<{ ok: true }>('POST', '/account/password', { current, next }),
   signOutOthers: () => request<{ ok: true }>('POST', '/account/sign-out-others', {}),
   accounts: () => request<{ accounts: Account[] }>('GET', '/accounts'),

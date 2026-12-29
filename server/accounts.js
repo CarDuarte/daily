@@ -227,18 +227,26 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
       res.json({ accounts: list.map(req.user.role === 'admin' ? aboutForAdmin : aboutForOthers) });
     });
 
+    /** What you sign in with takes your password to change, so nobody can lock you out from a browser you left open. */
+    const checkCurrent = (req) => {
+      const { login } = req.user;
+      return limited(req, { secret: passwordOf(login) }, () => accountWithPassword(login, req.body?.current), 'Your current password isn’t right');
+    };
+
     own.post('/account', body, async (req, res) => {
       const patch = { name: checkName(req.body?.name), login: checkLogin(req.body?.login) };
+      if (patch.login !== req.user.login) {
+        if (!req.body.current) throw new HttpError(400, 'Enter your current password to change your email');
+        await checkCurrent(req);
+      }
       if (!(await accounts.update(req.user.id, patch))) throw new HttpError(409, 'Someone else already uses that email');
       res.json({ ok: true, user: { ...withoutSession(req.user), ...patch } });
     });
 
     own.post('/account/password', body, async (req, res) => {
-      const { current, next } = req.body ?? {};
-      const { login } = req.user;
-      await limited(req, { secret: passwordOf(login) }, () => accountWithPassword(login, current), 'Your current password isn’t right');
+      await checkCurrent(req);
       // A link that was sent for a forgotten password shouldn't work after this either.
-      await accounts.update(req.user.id, { password: await newPassword(next, login), link: null, linkExpires: null });
+      await accounts.update(req.user.id, { password: await newPassword(req.body.next, req.user.login), link: null, linkExpires: null });
       await accounts.removeSessionsOf(req.user.id, req.user.sessionId);
       res.json({ ok: true });
     });

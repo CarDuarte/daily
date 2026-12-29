@@ -263,6 +263,31 @@ describe('other people’s accounts', () => {
     expect((await phone.post('/login', { login: 'ben@example.com', password: 'a brand new one' })).status).toBe(200);
   });
 
+  it('change their own email only with their password, so a browser left open can’t be used to lock them out', async () => {
+    const { client, ben } = await openWithTwo();
+    const move = (login, current) => ben.post('/account', { name: 'Ben', login, current });
+    expect((await move('someone@example.org')).status).toBe(400);
+    expect((await move('someone@example.org', 'wrong password')).status).toBe(401);
+    expect((await ben.get('/session')).body.user.login).toBe('ben@example.com');
+    // Without the password it doesn't tell either which emails are taken.
+    expect((await move('ana@example.com', 'wrong password')).status).toBe(401);
+    expect((await move('ana@example.com', PASSWORD)).status).toBe(409);
+    expect(await move(' Ben@Example.org ', PASSWORD)).toMatchObject({ status: 200, body: { user: { login: 'ben@example.org' } } });
+    expect((await client().post('/login', { login: 'ben@example.org', password: PASSWORD })).status).toBe(200);
+  });
+
+  it('have a limit there too for guessing the password', async () => {
+    const { ben } = await openWithTwo();
+    const guess = (current) => ben.post('/account', { name: 'Ben', login: 'someone@example.org', current });
+    for (let i = 0; i < 10; i++) expect((await guess(`guess number ${i}`)).status).toBe(401);
+    expect((await guess(PASSWORD)).status).toBe(429);
+  });
+
+  it('change their own name without a password', async () => {
+    const { ben } = await openWithTwo();
+    expect(await ben.post('/account', { name: ' Benjamin ', login: 'Ben@Example.com' })).toMatchObject({ status: 200, body: { user: { name: 'Benjamin', login: 'ben@example.com' } } });
+  });
+
   it('can’t be taken over with an old link once the password was changed', async () => {
     const { client, ana, ben, benId } = await openWithTwo();
     const { body } = await ana.post(`/accounts/${benId}/link`);

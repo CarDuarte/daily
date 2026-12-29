@@ -85,14 +85,17 @@ export function AccountSection() {
   const me = useMe();
   const [name, setName] = useState(me.name);
   const [email, setEmail] = useState(me.login);
+  const [password, setPassword] = useState('');
   const [changing, setChanging] = useState(false);
-  const dirty = name.trim() !== me.name || email.trim().toLowerCase() !== me.login;
+  const newEmail = email.trim().toLowerCase() !== me.login;
+  const dirty = name.trim() !== me.name || newEmail;
 
   const save = async () => {
     try {
-      const { user } = await api.updateSelf(name, email);
+      const { user } = await api.updateSelf({ name, login: email, ...(newEmail && { current: password }) });
       sessionAtom.set({ ...sessionAtom.get()!, user });
       setEmail(user.login);
+      setPassword('');
       void loadAccounts();
       toast('Saved.');
     } catch (err) {
@@ -124,9 +127,15 @@ export function AccountSection() {
         </label>
         <label className="field grow">
           <span>Email, to sign in with</span>
-          <input className="input" value={email} autoCapitalize="none" spellCheck={false} onChange={(e) => setEmail(e.target.value)} />
+          <input className="input" autoComplete="username" value={email} autoCapitalize="none" spellCheck={false} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <button type="submit" className="btn primary align-end" disabled={!dirty || !name.trim() || !email.trim()}>
+        {newEmail && (
+          <label className="field grow">
+            <span>Current password, to change your email</span>
+            <input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+        )}
+        <button type="submit" className="btn primary align-end" disabled={!dirty || !name.trim() || !email.trim() || (newEmail && !password)}>
           Save
         </button>
       </form>
