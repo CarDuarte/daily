@@ -29,11 +29,11 @@ async function openNotice(id: string) {
 
 let launched = false;
 
-/** Does what the app was opened for. Call once the data is there. */
+/** Does what the app was opened for. Call once the data is there, each time someone signs in. */
 export function handleLaunch() {
+  void renewPush();
   if (launched) return;
   launched = true;
-  void renewPush();
   navigator.serviceWorker?.addEventListener('message', (event: MessageEvent<{ type?: string; id?: string }>) => {
     if (event.data?.type === 'open-notice' && event.data.id) void openNotice(event.data.id);
   });

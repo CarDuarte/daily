@@ -20,6 +20,11 @@ export async function pushState(): Promise<PushState> {
   return (await (await navigator.serviceWorker.ready).pushManager.getSubscription()) ? 'on' : 'off';
 }
 
+const subscriptionHere = async () => (await registration())?.pushManager.getSubscription();
+
+/** Where notifications for this browser go, if it asked for them. */
+export const pushEndpoint = async (): Promise<string | undefined> => (await subscriptionHere().catch(() => undefined))?.endpoint;
+
 const keyBytes = (key: string) => {
   const text = atob(key.replaceAll('-', '+').replaceAll('_', '/'));
   return Uint8Array.from(text, (c) => c.charCodeAt(0));
@@ -35,7 +40,7 @@ export async function turnOnPush(): Promise<PushState> {
 }
 
 export async function turnOffPush(): Promise<PushState> {
-  const subscription = await (await registration())?.pushManager.getSubscription();
+  const subscription = await subscriptionHere();
   if (subscription) {
     await subscription.unsubscribe();
     await api.removePush(subscription.endpoint).catch(() => undefined);
@@ -43,8 +48,16 @@ export async function turnOffPush(): Promise<PushState> {
   return pushState();
 }
 
-/** Browsers may renew their address, so it is sent again on each start. */
+/** After signing out here. Whoever signs in next is asked anew. */
+export async function forgetPush() {
+  await (await subscriptionHere().catch(() => undefined))?.unsubscribe().catch(() => undefined);
+}
+
+/**
+ * Browsers may renew their address, so it is sent again on each start. That also brings notifications
+ * back after signing in again where you were signed out from another device.
+ */
 export async function renewPush() {
-  const subscription = await (await registration())?.pushManager.getSubscription();
-  if (subscription) await api.addPush(subscription.endpoint).catch(() => undefined);
+  const endpoint = await pushEndpoint();
+  if (endpoint) await api.addPush(endpoint).catch(() => undefined);
 }

@@ -3,6 +3,7 @@
 import { parseRoute } from '../router';
 import { accountsAtom, bootErrorAtom, dbAtom, sessionAtom } from '../state';
 import { api, ApiError } from '../sync/api';
+import { forgetPush, pushEndpoint } from '../sync/push';
 import { eraseLocal, listen, loadAll, openFor, showCopy, signedOut, sync, waitingCount } from '../sync/sync';
 import { confirmDialog, errorMessage, toast } from './feedback';
 import { forgetHistory, startDay, watchDays } from './store';
@@ -87,10 +88,11 @@ export async function logout() {
     if (!ok) return;
   }
   try {
-    await api.logout();
+    await api.logout(await pushEndpoint());
   } catch (err) {
     return toast(`Couldn’t sign out. ${errorMessage(err)}`, 'error');
   }
+  void forgetPush();
   forgetHistory();
   eraseLocal();
 }

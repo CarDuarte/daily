@@ -43,6 +43,16 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
     setCookie(req, res, token, SESSION_DAYS * 24 * 60 * 60);
   }
 
+  /**
+   * Signs someone out everywhere, or everywhere but here. Notifications don't wake those browsers any
+   * more either, until someone signs in there again (see src/sync/push.ts).
+   */
+  async function endSessions(userId, here = null) {
+    const endpoint = here?.body?.endpoint;
+    await accounts.removeSessionsOf(userId, here?.user.sessionId);
+    await storage.push.removeOf(userId, typeof endpoint === 'string' ? endpoint : null);
+  }
+
   async function userOf(req, res) {
     if (!accounts) return LOCAL_USER;
     const token = readCookie(req, cookieName);
@@ -158,9 +168,10 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
     res.json({ ok: true });
   });
 
-  open.post('/logout', async (req, res) => {
+  open.post('/logout', body, async (req, res) => {
     const token = accounts && readCookie(req, cookieName);
     if (token) await accounts.removeSession(hashToken(token));
+    if (accounts && typeof req.body?.endpoint === 'string') await storage.push.remove([req.body.endpoint]);
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
@@ -193,7 +204,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
       const password = await newPassword(req.body.password, owner.login);
       if (!(await storage.once(usedCode()))) throw new HttpError(409, `This setup code was used before. To choose a new password, ${NEW_CODE}`);
       await accounts.update(OWNER, { password, link: null, linkExpires: null });
-      await accounts.removeSessionsOf(OWNER);
+      await endSessions(OWNER);
       await startSession(req, res, OWNER);
       res.json({ ok: true });
     });
@@ -212,7 +223,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
       const account = await invited(req);
       const password = await newPassword(req.body.password, account.login);
       if (!(await accounts.takeLink(account.link, password))) throw new HttpError(401, LINK_GONE);
-      await accounts.removeSessionsOf(account.id);
+      await endSessions(account.id);
       await startSession(req, res, account.id);
       res.json({ ok: true });
     });
@@ -247,12 +258,12 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
       await checkCurrent(req);
       // A link that was sent for a forgotten password shouldn't work after this either.
       await accounts.update(req.user.id, { password: await newPassword(req.body.next, req.user.login), link: null, linkExpires: null });
-      await accounts.removeSessionsOf(req.user.id, req.user.sessionId);
+      await endSessions(req.user.id, req);
       res.json({ ok: true });
     });
 
     own.post('/account/sign-out-others', body, async (req, res) => {
-      await accounts.removeSessionsOf(req.user.id, req.user.sessionId);
+      await endSessions(req.user.id, req);
       res.json({ ok: true });
     });
 
@@ -289,7 +300,7 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
       if (req.body?.role !== undefined) patch.role = checkRole(req.body.role);
       if (typeof req.body?.disabled === 'boolean') patch.disabled = req.body.disabled;
       if (Object.keys(patch).length) await accounts.update(account.id, patch);
-      if (patch.disabled) await accounts.removeSessionsOf(account.id);
+      if (patch.disabled) await endSessions(account.id);
       res.json({ ok: true });
     });
 

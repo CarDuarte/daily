@@ -480,6 +480,10 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
       async remove(endpoints) {
         await query('delete from daily_push where endpoint in (select value from jsonb_array_elements_text($1::jsonb))', [JSON.stringify(endpoints)]);
       },
+      /** All of one person's, except the one to keep. */
+      async removeOf(userId, except = null) {
+        await query('delete from daily_push where user_id = $1::text and endpoint is distinct from $2::text', [userId, except]);
+      },
       async of(userIds) {
         const rows = await query('select endpoint from daily_push where user_id in (select value from jsonb_array_elements_text($1::jsonb))', [
           JSON.stringify(userIds),

@@ -10,6 +10,7 @@ import { NewPassword } from '../pages/Login';
 import { hrefOf } from '../router';
 import { accountsAtom, sessionAtom, useAtom, useDb, useMe } from '../state';
 import { api } from '../sync/api';
+import { pushEndpoint } from '../sync/push';
 import type { Account, Project, User } from '../types';
 import { Menu, Modal, Segmented, useAnchor } from './ui';
 
@@ -104,7 +105,7 @@ export function AccountSection() {
   };
   const signOutOthers = async () => {
     try {
-      await api.signOutOthers();
+      await api.signOutOthers(await pushEndpoint());
       toast('Signed out everywhere else.');
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -168,7 +169,7 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     try {
-      await api.changePassword(current, next);
+      await api.changePassword(current, next, await pushEndpoint());
       onClose();
       toast('Password changed.');
     } catch (err) {

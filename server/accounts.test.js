@@ -350,6 +350,33 @@ describe('push notifications', () => {
     expect((await ben.get('/unread')).body.notices).toEqual([{ id: 'n1', text: 'Ana assigned you “Secret plan”', from: 'owner', read: false }]);
   });
 
+  it('stop for a browser that signs out', async () => {
+    const { storage, client, ben, benId } = await openWithTwo();
+    const phone = client();
+    await phone.post('/login', { login: 'ben@example.com', password: PASSWORD });
+    const [here, there] = ['here', 'there'].map((name) => `https://fcm.googleapis.com/${name}`);
+    await ben.post('/push', { endpoint: here });
+    await phone.post('/push', { endpoint: there });
+    await phone.post('/logout', { endpoint: there });
+    expect(await storage.push.of([benId])).toEqual([here]);
+    // An app from before this, still open somewhere, says nothing about its address.
+    expect((await ben.post('/logout')).status).toBe(200);
+  });
+
+  it('stop wherever someone is signed out from afar, and go on here', async () => {
+    const { storage, ana, ben, benId } = await openWithTwo();
+    const [here, there] = ['here', 'there'].map((name) => `https://fcm.googleapis.com/${name}`);
+    const both = () => Promise.all([here, there].map((endpoint) => ben.post('/push', { endpoint })));
+    await both();
+    await ben.post('/account/sign-out-others', { endpoint: here });
+    expect(await storage.push.of([benId])).toEqual([here]);
+    await both();
+    await ben.post('/account/password', { current: PASSWORD, next: 'a brand new one', endpoint: here });
+    expect(await storage.push.of([benId])).toEqual([here]);
+    await ana.post(`/accounts/${benId}`, { disabled: true });
+    expect(await storage.push.of([benId])).toEqual([]);
+  });
+
   it('are signed so that a push service can check who sends them', async () => {
     const { storage } = await openWithTwo();
     let header;
