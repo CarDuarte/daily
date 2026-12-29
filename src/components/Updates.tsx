@@ -184,7 +184,9 @@ function UpdateForm({
   const me = useMe();
   const withAccounts = useAtom(sessionAtom)?.accounts;
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [cursor, setCursor] = useState(text.length);
+  const [selected, setCursor] = useState(text.length);
+  /** Adding an update empties the field without moving the cursor there. */
+  const cursor = Math.min(selected, text.length);
   /** Once open it stays that way: folding up under the pointer would make a click further down miss. */
   const [open, setOpen] = useState(text !== '');
   /** Where the cursor goes next, for example behind a name that was filled in. */

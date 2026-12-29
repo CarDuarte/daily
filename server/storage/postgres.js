@@ -204,25 +204,35 @@ on conflict (space, collection, id) do update
 set data = coalesce(daily_data.data, '{}') || excluded.data, version = excluded.version, updated_at = now()
 returning collection, id`;
 
+/**
+ * The project a task is in, or null when this person can't see it. This looks up one task at a time
+ * on purpose: right after many records were stored, a join of them all can take minutes.
+ */
+const projectOfTask = (id) => `(
+  select t.project_id from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = ${id} and t.data is not null and ${visible('t')}
+)`;
+
 // An update always is in the project of its task, because that decides who sees it. So when a task
 // moves, the updates that are with it go along, also those that whoever moves it doesn't know of.
 // This comes before the tasks themselves move, and `r` are the tasks.
-const TAKE_ALONG_SQL = `update daily_data as u
-set project_id = r->>'p', data = u.data || jsonb_build_object('projectId', r->>'p'), version = s.version, updated_at = now()
-from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
-  join daily_data as t on t.space = r->>'s' and t.collection = r->>'c' and t.id = r->'d'->>'id'
-where t.data is not null and t.project_id is distinct from r->>'p' and ${visible('t')} and ${MAY_ENTER}
-  and u.space = t.space and u.collection = 'updates' and u.data is not null and u.data->>'taskId' = t.id and u.project_id = t.project_id`;
+const TAKE_ALONG_SQL = `with moved as materialized (
+  select r->'d'->>'id' as id, ${projectOfTask("r->'d'->>'id'")} as source, r->>'p' as target from jsonb_array_elements($2::jsonb) as r where ${MAY_ENTER}
+)
+update daily_data as u set project_id = m.target, data = u.data || jsonb_build_object('projectId', m.target), version = s.version, updated_at = now()
+from moved as m, daily_spaces as s
+where m.source <> m.target and s.space = '${TEAM}'
+  and u.space = '${TEAM}' and u.collection = 'updates' and u.project_id = m.source and u.data is not null and u.data->>'taskId' = m.id`;
 
 // Whoever writes an update may not know yet that its task has moved, so it goes where that is now. `r`
 // are the updates. For a task this person can't see nothing happens: then the update isn't with it,
 // and the app shows it to nobody.
-const PLACE_SQL = `update daily_data as u
-set project_id = t.project_id, data = u.data || jsonb_build_object('projectId', t.project_id), version = s.version, updated_at = now()
-from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s', daily_data as t
-where u.space = r->>'s' and u.collection = r->>'c' and u.id = r->'d'->>'id' and u.data is not null and ${visible('u')}
-  and t.space = u.space and t.collection = 'tasks' and t.id = u.data->>'taskId' and t.data is not null and ${visible('t')}
-  and u.project_id is distinct from t.project_id`;
+const PLACE_SQL = `with written as materialized (
+  select r->'d'->>'id' as id, r->>'p' as source, ${projectOfTask("r->'d'->>'taskId'")} as target from jsonb_array_elements($2::jsonb) as r
+)
+update daily_data as u set project_id = w.target, data = u.data || jsonb_build_object('projectId', w.target), version = s.version, updated_at = now()
+from written as w, daily_spaces as s
+where w.source <> w.target and s.space = '${TEAM}'
+  and u.space = '${TEAM}' and u.collection = 'updates' and u.id = w.id and u.project_id = w.source and u.data is not null and ${visible('u')}`;
 
 // $2 is a list of { s: space, c: collection, id }.
 const DELETE_SQL = `update daily_data as t set data = null, version = s.version, updated_at = now()
@@ -372,12 +382,13 @@ const DELETE_UNSEEN_SQL = `delete from daily_data where space = '${TEAM}' and pr
 
 // Updates that aren't with a task any more, because whoever deleted it didn't know of them, or whoever
 // wrote them didn't know that it was gone. For a day they wait for it, in case it is brought back.
+// Each looks up its own task, for the same reason as in projectOfTask.
 const DELETE_LEFT_BEHIND_SQL = `update daily_data as u set data = null, version = s.version, updated_at = now()
 from daily_spaces as s
-where s.space = '${TEAM}' and u.space = '${TEAM}' and u.collection = 'updates' and u.data is not null and not exists (
+where s.space = '${TEAM}' and u.space = '${TEAM}' and u.collection = 'updates' and u.data is not null and (
   select 1 from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = u.data->>'taskId'
     and t.project_id is not distinct from u.project_id and (t.data is not null or t.updated_at > now() - interval '1 day')
-)`;
+) is null`;
 
 const TIDY_SQL = `with gone as (
   delete from daily_data where (data is null or collection = 'inbox') and updated_at < now() - interval '60 days' returning space, version

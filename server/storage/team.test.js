@@ -176,6 +176,16 @@ describe('Postgres storage, shared by several people', () => {
     expect(await updatesOf(ana)).toEqual(['from ana', 'from eva']);
   });
 
+  // Right after many records were stored, the database doesn't know yet how many there are, and
+  // could choose a way that takes minutes. An import or a backup does exactly this.
+  it('takes a moment for thousands of updates at once', async () => {
+    const { ana } = await team();
+    const tasks = Array.from({ length: 300 }, (_, i) => task(`t${i}`));
+    await ana.apply(change(project('p'), project('q'), ...tasks, ...Array.from({ length: 3000 }, (_, i) => update(`u${i}`, `t${i % 300}`))));
+    await ana.apply(change(...tasks.map(({ d }) => patch('tasks', { id: d.id, projectId: 'q' }))));
+    expect((await ana.state()).collections.updates.filter((u) => u.projectId === 'q')).toHaveLength(3000);
+  }, 5000);
+
   it('deletes all updates of a deleted project, and brings the known ones back on undo', async () => {
     const { ana, ben } = await team();
     await ana.apply(change(project('p'), task('t'), update('known', 't')));
