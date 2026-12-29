@@ -172,8 +172,6 @@ function ReviewActions({ task }: { task: Task }) {
   const status = useAnchor();
   const bar = useRef<HTMLDivElement>(null);
   const shownAt = useRef(0);
-  useChoosing(due.anchor);
-  useChoosing(status.anchor);
 
   useLayoutEffect(() => {
     shownAt.current = performance.now();
@@ -237,29 +235,6 @@ function ReviewActions({ task }: { task: Task }) {
       />
     </div>
   );
-}
-
-/** Puts the focus in a list that opened, for choosing with the arrow keys and Enter, and back on its button after. */
-function useChoosing(anchor: HTMLElement | null) {
-  useEffect(() => {
-    if (!anchor) return;
-    const choices = () => [...document.querySelectorAll<HTMLElement>('.popover :is(button, input):not(:disabled)')];
-    const all = choices();
-    (all.find((c) => c.matches('[aria-selected="true"]')) ?? all[0])?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-      const now = choices();
-      const at = now.indexOf(e.target as HTMLElement);
-      if (!step || at < 0 || e.target instanceof HTMLInputElement) return;
-      e.preventDefault();
-      now[(at + step + now.length) % now.length].focus();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (document.activeElement === document.body) anchor.focus();
-    };
-  }, [anchor]);
 }
 
 function DueChoices({ today, clearable, onPick }: { today: string; clearable: boolean; onPick: (date: string | null) => void }) {

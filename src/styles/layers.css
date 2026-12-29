@@ -1,5 +1,10 @@
 /* ========================================================================== Layers: popover, menu, modal, drawer, toasts */
 
+/* A layer gets the focus when it opens, so the keyboard goes on from there. It isn't something to press. */
+:is(.drawer, .modal, .popover):focus-visible {
+  outline: none;
+}
+
 .popover {
   position: fixed;
   z-index: 70;

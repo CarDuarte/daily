@@ -9,6 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, X } from 'lucide-react';
@@ -41,6 +42,62 @@ export function useEscape(handler: () => void, active = true) {
       if (i >= 0) escapeStack.splice(i, 1);
     };
   }, [active]);
+}
+
+// ---------- The keyboard in a layer: a task, a dialog, a menu or another small window
+
+const CONTROLS = ':is(a[href], button, input, select, textarea, [tabindex]):not(:disabled, [tabindex="-1"])';
+const controlsIn = (layer: Element) => [...layer.querySelectorAll<HTMLElement>(CONTROLS)].filter((c) => c.getClientRects().length > 0);
+
+/** What had the focus when each layer opened. */
+const openers = new WeakMap<Element, Element | null>();
+
+/** Gives the focus back to what opened a layer, or to the page when that is gone. */
+function giveBack(layer: Element) {
+  let to = openers.get(layer) ?? null;
+  // It can be gone because it was in a layer itself, like an item of a menu. Then it is what opened that one.
+  while (to && !to.isConnected) {
+    let around: Element | null = to;
+    while (around && !openers.has(around)) around = around.parentElement;
+    to = around && (openers.get(around) ?? null);
+  }
+  const target = to ?? document.getElementById('main');
+  if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+}
+
+/**
+ * Moves the focus into a layer when it opens, keeps Tab inside, and gives the focus back when it
+ * closes. Without a `first`, the layer itself gets it, so a screen reader reads out its name. A field
+ * inside that takes the focus by itself keeps it.
+ */
+export function useLayer(ref: RefObject<HTMLElement | null>, { open = true, opener, first }: { open?: boolean; opener?: HTMLElement | null; first?: (layer: HTMLElement) => HTMLElement | null | undefined } = {}) {
+  const [before] = useState(() => document.activeElement);
+  /** In development React closes and opens everything once more right away. Then the focus belongs where it was. */
+  const inside = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const layer = ref.current;
+    if (!open || !layer) return;
+    openers.set(layer, opener ?? before);
+    const again = layer.contains(inside.current) ? inside.current : null;
+    if (!layer.contains(document.activeElement)) (again ?? first?.(layer) ?? layer).focus({ preventScroll: true });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const controls = controlsIn(layer);
+      const at = document.activeElement;
+      const leaves = e.shiftKey ? at === layer || at === controls[0] : !controls.length || at === controls.at(-1);
+      if (!leaves) return;
+      e.preventDefault();
+      (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+    };
+    layer.addEventListener('keydown', onKeyDown);
+    return () => {
+      layer.removeEventListener('keydown', onKeyDown);
+      // Unless someone has clicked elsewhere by now.
+      const at = document.activeElement as HTMLElement | null;
+      inside.current = at;
+      if (!at || at === document.body || layer.contains(at)) giveBack(layer);
+    };
+  }, [open, opener]);
 }
 
 export function useLatest<T>(value: T) {
@@ -105,13 +162,32 @@ interface PopoverProps {
   className?: string;
   align?: 'start' | 'end';
   label?: string;
+  /** For one to read first: the focus doesn't start on its first button. */
+  toRead?: boolean;
 }
 
-export function Popover({ anchor, onClose, children, className = '', align = 'start', label }: PopoverProps) {
+const firstChoice = (layer: HTMLElement) => layer.querySelector<HTMLElement>('[aria-selected="true"]') ?? controlsIn(layer)[0];
+
+/** The arrow keys move between the choices in a small window, and Home and End to the first and the last. */
+function moveByKey(e: KeyboardEvent) {
+  const at = e.target as HTMLElement;
+  // In a field the keys belong to the field. But from a search, down leads to what it found.
+  const inField = at.matches('select, textarea, input:not([type="checkbox"], [type="radio"])');
+  if (inField && !(e.key === 'ArrowDown' && at.matches('input:is([type="search"], [type="text"], :not([type])):not([list])'))) return;
+  const controls = controlsIn(e.currentTarget as Element);
+  const i = controls.indexOf(at);
+  const next = { ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1 }[e.key];
+  if (next === undefined || !controls.length) return;
+  e.preventDefault();
+  controls.at(next % controls.length)!.focus();
+}
+
+export function Popover({ anchor, onClose, children, className = '', align = 'start', label, toRead = false }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useLatest(onClose);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   useEscape(onClose, Boolean(anchor));
+  useLayer(ref, { open: Boolean(anchor), opener: anchor, first: toRead ? undefined : firstChoice });
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -144,10 +220,13 @@ export function Popover({ anchor, onClose, children, className = '', align = 'st
       onCloseRef.current();
     };
     const onResize = () => onCloseRef.current();
+    const el = ref.current;
+    el?.addEventListener('keydown', moveByKey);
     document.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onResize);
     return () => {
+      el?.removeEventListener('keydown', moveByKey);
       document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
@@ -161,6 +240,7 @@ export function Popover({ anchor, onClose, children, className = '', align = 'st
       className={`popover ${className}`}
       role="dialog"
       aria-label={label}
+      tabIndex={-1}
       // Measured before it's placed; opacity (unlike visibility) lets autoFocus work meanwhile.
       style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, opacity: pos ? 1 : 0 }}
     >
@@ -235,9 +315,7 @@ export function Modal({
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   useEscape(onClose);
-  useEffect(() => {
-    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-  }, []);
+  useLayer(ref);
   return createPortal(
     <div
       className="overlay"

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Copy, Ellipsis, ExternalLink, Play, Plus, Sun, Trash2, X } from 'lucide-react';
 import {
@@ -40,6 +40,7 @@ import {
   ToneDot,
   useAnchor,
   useEscape,
+  useLayer,
 } from './ui';
 
 export function TaskDrawer() {
@@ -94,9 +95,13 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const ownerPicker = useAnchor();
   const menu = useAnchor();
   const { dropping, target } = useFileDrop(task.id);
+  const ref = useRef<HTMLElement>(null);
+  useLayer(ref);
 
   return (
     <aside
+      ref={ref}
+      tabIndex={-1}
       className={`drawer${dropping ? ' dropping' : ''}`}
       {...target}
       onClick={(e) => {
