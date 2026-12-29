@@ -7,6 +7,7 @@ import { QuickAddHost } from './components/QuickAdd';
 import { Sidebar, TopBar } from './components/Shell';
 import { ShortcutsHost, useShortcuts } from './components/Shortcuts';
 import { TaskDrawer } from './components/TaskDrawer';
+import { leaveTask } from './components/ui';
 import { BoardPage } from './pages/Board';
 import { HomePage } from './pages/Home';
 import { LoginPage, SetupPage, WelcomePage } from './pages/Login';
@@ -123,7 +124,7 @@ function Shell() {
   useTitle(route);
   useShortcuts();
   useFileGuards();
-  useEffect(followHistory, []);
+  useEffect(() => followHistory(leaveTask), []);
   useEffect(handleLaunch, []);
 
   useEffect(() => {

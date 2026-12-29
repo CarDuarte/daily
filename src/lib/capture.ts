@@ -185,6 +185,6 @@ export function capture(input: string, db: Pick<DB, 'settings' | 'projects' | 't
     .replace(/[\u0000\s]+/g, ' ')
     .replace(/^[\s,;]+|[\s,;]+$/g, '');
   // A task needs a name: when everything was understood as something else, it was the name.
-  if (!result.title && input.trim()) return { ...capture('', db, today), title: input.trim() };
+  if (/^[\s.,;!?]*$/.test(result.title) && input.trim()) return { ...capture('', db, today), title: input.trim() };
   return result;
 }

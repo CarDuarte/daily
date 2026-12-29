@@ -48,9 +48,10 @@ export function createAccounts({ storage, setupCode = '', publicDeployment = fal
    * more either, until someone signs in there again (see src/sync/push.ts).
    */
   async function endSessions(userId, here = null) {
-    const endpoint = here?.body?.endpoint;
     await accounts.removeSessionsOf(userId, here?.user.sessionId);
-    await storage.push.removeOf(userId, typeof endpoint === 'string' ? endpoint : null);
+    const endpoint = here ? here.body?.endpoint : null;
+    // An app from before this doesn't say where "here" is, and shouldn't lose its own notifications.
+    if (endpoint !== undefined) await storage.push.removeOf(userId, typeof endpoint === 'string' ? endpoint : null);
   }
 
   async function userOf(req, res) {

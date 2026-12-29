@@ -109,8 +109,8 @@ export const api = {
   acceptInvite: (token: string, password: string) => request<{ ok: true }>('POST', '/welcome', { token, password }),
   /** Another login takes the current password. */
   updateSelf: (self: { name: string; login: string; current?: string }) => request<{ user: User }>('POST', '/account', self),
-  changePassword: (current: string, next: string, endpoint?: string) => request<{ ok: true }>('POST', '/account/password', { current, next, endpoint }),
-  signOutOthers: (endpoint?: string) => request<{ ok: true }>('POST', '/account/sign-out-others', { endpoint }),
+  changePassword: (current: string, next: string, endpoint?: string) => request<{ ok: true }>('POST', '/account/password', { current, next, endpoint: endpoint ?? null }),
+  signOutOthers: (endpoint?: string) => request<{ ok: true }>('POST', '/account/sign-out-others', { endpoint: endpoint ?? null }),
   accounts: () => request<{ accounts: Account[] }>('GET', '/accounts'),
   invite: (person: { name: string; login: string; role: User['role'] }) => request<{ account: Account; token: string }>('POST', '/accounts', person),
   updateAccount: (id: string, patch: { role?: User['role']; disabled?: boolean }) => request<{ ok: true }>('POST', `/accounts/${encodeURIComponent(id)}`, patch),

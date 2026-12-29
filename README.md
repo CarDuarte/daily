@@ -35,7 +35,8 @@ the day. Use it alone on your computer, or online with an account for each perso
 - **Repeating tasks**: finishing one creates the next, with its new due date. The dates of its
   subtasks move along.
 - **Today**: plan the day, with what is overdue, what was left from earlier days, and suggestions;
-  log time with the form or the timer, check off routines, and keep notes for the day.
+  log time with the form or the timer, check off routines, and keep notes for the day. A timer that
+  ran for more than 12 hours asks how long you really worked.
 - **Report**: what was done in a week or month, what is in progress and what is due, by project or
   by person, with the updates from that time under their tasks, ready to paste into an email.
 - **Undo** (`Ctrl+Z`) for every change, including what an automation did because of it.
@@ -153,7 +154,8 @@ automations. Without it, or when it is late, the app does the same when someone 
 erases deleted files, which nothing else does.
 
 Browser notifications carry no content: they only tell the browser to ask your server what is
-new. On an iPhone or iPad they need Daily on the home screen first.
+new. On an iPhone or iPad they need Daily on the home screen first. Signing out ends them in that
+browser.
 
 Neon's free plan includes 5 GB of traffic a month. Daily asks for what changed since the last
 time instead of loading everything, and only looks for news while someone is using the page.
@@ -170,8 +172,8 @@ Open them with **Automate** on a board, or for all projects in Settings. A rule 
 
 One rule can set off another, each at most once per task and change, so they can't run in circles.
 Rules about dates run once a day, look at the dates of tasks but not of subtasks, and catch up on
-up to 14 missed days. Messages and names of new tasks can use `{task}`, `{project}`, `{status}`,
-`{owner}`, `{due}` and `{date}`.
+up to 14 missed days. They rest while a project is archived. Messages and names of new tasks can use
+`{task}`, `{project}`, `{status}`, `{owner}`, `{due}` and `{date}`.
 
 ## Backups
 

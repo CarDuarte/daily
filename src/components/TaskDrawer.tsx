@@ -39,6 +39,7 @@ import {
   ProgressSlider,
   ToneDot,
   useAnchor,
+  leaveTask,
   useEscape,
   useLayer,
 } from './ui';
@@ -52,7 +53,11 @@ function TaskPanel({ id }: { id: string }) {
   const db = useDb();
   const task = db.tasks.find((t) => t.id === id);
   const close = () => openTask(null);
-  useEscape(close);
+  const leave = () => {
+    leaveTask(); // On an iPhone, tapping a button leaves the focus in the field.
+    close();
+  };
+  useEscape(close, true, true);
   const me = useMe();
   useEffect(() => {
     if (task) return;
@@ -64,10 +69,10 @@ function TaskPanel({ id }: { id: string }) {
     <div
       className="drawer-layer"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (e.target === e.currentTarget) leave();
       }}
     >
-      <TaskDetails task={task} onClose={close} />
+      <TaskDetails task={task} onClose={leave} />
     </div>,
     document.body,
   );

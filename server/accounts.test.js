@@ -373,6 +373,12 @@ describe('push notifications', () => {
     await both();
     await ben.post('/account/password', { current: PASSWORD, next: 'a brand new one', endpoint: here });
     expect(await storage.push.of([benId])).toEqual([here]);
+    // Without notifications here, and from an app that doesn't know yet that it should say so.
+    await ben.post('/account/sign-out-others', { endpoint: null });
+    expect(await storage.push.of([benId])).toEqual([]);
+    await both();
+    await ben.post('/account/sign-out-others');
+    expect(await storage.push.of([benId])).toHaveLength(2);
     await ana.post(`/accounts/${benId}`, { disabled: true });
     expect(await storage.push.of([benId])).toEqual([]);
   });

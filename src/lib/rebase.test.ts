@@ -26,8 +26,14 @@ describe('edits of the settings that aren’t saved yet', () => {
 
   it('add and remove what was added and removed here, and leave removed what is gone by now', () => {
     const fay = person('fay');
-    expect(people([ana, eva, fay], [...base.people, dana])).toEqual([ana, eva, dana, fay]);
+    expect(people([ana, eva, fay], [...base.people, dana])).toEqual([ana, eva, fay, dana]);
     expect(people([ana, { ...ben, name: 'Benjamin' }, eva], [ana, eva])).toEqual([ana, eva]);
+  });
+
+  it('leave a new one where it was put', () => {
+    const [fay, gus] = [person('fay'), person('gus')];
+    expect(people([fay, ana, ben, gus, eva], base.people)).toEqual([fay, ana, ben, gus, eva]);
+    expect(people([ana, ben, fay, gus, eva], [eva, ben, dana])).toEqual([eva, ben, fay, gus, dana]);
   });
 
   it('keep the order from here only when that was changed here', () => {

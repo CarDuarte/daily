@@ -114,11 +114,15 @@ function goBack() {
   window.history.back();
 }
 
-/** Opens and closes tasks as someone goes back and forth. After a reload, the one that was open is open again. */
-export function followHistory() {
+/**
+ * Opens and closes tasks as someone goes back and forth. After a reload, the one that was open is open
+ * again. `leaving` is called while a task is still open that is about to close or change this way.
+ */
+export function followHistory(leaving: () => void) {
   const follow = () => {
     const id = taskHere();
     if (goingBack || id === openTaskAtom.get()) return;
+    if (openTaskAtom.get()) leaving();
     openPartAtom.set(null);
     openTaskAtom.set(id);
   };

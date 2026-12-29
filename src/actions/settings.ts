@@ -6,10 +6,13 @@ import { CATEGORICAL } from '../lib/colors';
 import { addDays, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
 import { automationDefaults, defaultStatusId, nextOrder } from '../lib/logic';
-import { subtaskStatus, withStatus } from '../lib/subtasks';
+import { countWork, subtaskStatus, withStatus } from '../lib/subtasks';
 import { rebase } from '../lib/rebase';
 import { labelsOf, prefsOf } from '../lib/wire';
-import type { Account, Automation, Changes, SavedView, Settings, Subtask } from '../types';
+import { sessionAtom } from '../state';
+import { sync } from '../sync/sync';
+import type { Account, Automation, Changes, DB, SavedView, Settings, Subtask } from '../types';
+import { confirmDialog } from './feedback';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
 import { updateTasks } from './tasks';
 
@@ -55,8 +58,40 @@ export function updateSettings(next: Settings, label = 'change settings'): Step 
 
 const patchSettings = (patch: Partial<Settings>, label: string) => updateSettings({ ...db().settings, ...patch }, label);
 
-/** Saves settings that were edited from `base`, on top of what changed elsewhere in the meantime. */
-export const saveSettings = (base: Settings, edited: Settings) => updateSettings(rebase(base, edited, db().settings));
+/** Saving waits this long for news from others, and then goes on without. */
+const NEWS_MS = 3000;
+
+/**
+ * Saves settings that were edited from `base`, on top of what changed elsewhere in the meantime, also
+ * what this browser hasn't heard of yet. Asks first when labels go that are in use. Returns what the
+ * settings are then, or null when nothing was saved.
+ */
+export async function saveSettings(base: Settings, edited: Settings): Promise<Settings | null> {
+  await Promise.race([sync('refresh'), new Promise((resolve) => setTimeout(resolve, NEWS_MS))]);
+  if (!sessionAtom.get()?.user) return null;
+  const next = () => rebase(base, edited, db().settings);
+  const uses = usesOfRemoved(db(), next());
+  if (uses) {
+    const ok = await confirmDialog({
+      title: 'Remove labels in use?',
+      message: `${uses} a status, priority or person you removed. They will move to the first “To do” status, or lose their priority or owner.`,
+      confirmLabel: 'Save changes',
+    });
+    if (!ok) return null;
+  }
+  updateSettings(next()); // Something may have changed since the question.
+  return db().settings;
+}
+
+/** "2 tasks and 1 subtask use", for those with a label that is about to go; null when there are none. */
+function usesOfRemoved({ settings, tasks }: DB, next: Settings): string | null {
+  const removed = (key: 'statuses' | 'priorities' | 'people') => new Set<string | null>(settings[key].map((l) => l.id).filter((id) => !next[key].some((l) => l.id === id)));
+  const [statuses, priorities, people] = [removed('statuses'), removed('priorities'), removed('people')];
+  const inTasks = tasks.filter((t) => statuses.has(t.statusId) || priorities.has(t.priorityId) || people.has(t.ownerId)).length;
+  const inSubtasks = tasks.flatMap((t) => t.subtasks).filter((s) => !s.done && statuses.has(s.statusId)).length;
+  if (!inTasks && !inSubtasks) return null;
+  return `${countWork(inTasks, inSubtasks)} ${inTasks + inSubtasks === 1 ? 'uses' : 'use'}`;
+}
 
 // ---------- saved views
 

@@ -5,6 +5,12 @@
   outline: none;
 }
 
+/* Only there for Tab, see guard() in ui.tsx. Out of the layout, so it moves nothing. */
+.focus-guard {
+  position: fixed;
+  pointer-events: none;
+}
+
 .popover {
   position: fixed;
   z-index: 70;

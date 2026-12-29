@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, History, LogOut, Monitor, Moon, Plus, Repeat, Sun, Tags, Trash2, Upload, Zap } from 'lucide-react';
-import { confirmDialog, exportCsv, exportData, importData, logout, openAutomations, saveSettings } from '../actions';
+import { exportCsv, exportData, importData, logout, openAutomations, saveSettings } from '../actions';
 import { AccountSection, PeopleSection } from '../components/Accounts';
 import { BackupsDialog, TagsDialog } from '../components/DataTools';
 import { RoutinesDialog } from '../components/Dialogs';
@@ -10,7 +10,6 @@ import { taskRows } from '../lib/csv';
 import { todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
 import { rebase } from '../lib/rebase';
-import { countWork } from '../lib/subtasks';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
 import { sameValue } from '../lib/wire';
 import { sessionAtom, storageAtom, useAtom, useDb, useMe } from '../state';
@@ -33,6 +32,7 @@ export function SettingsPage() {
   const session = useAtom(sessionAtom);
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const [draft, setDraft] = useState<Settings>(db.settings);
+  const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<'routines' | 'tags' | 'backups' | null>(null);
   const admin = useMe().role === 'admin';
   const tagCount = new Set(db.tasks.flatMap((t) => t.tags)).size;
@@ -51,32 +51,18 @@ export function SettingsPage() {
   const errors = validate(draft);
 
   const save = async () => {
-    const statusIds = new Set(draft.statuses.map((s) => s.id));
-    const priorityIds = new Set(draft.priorities.map((p) => p.id));
-    const personIds = new Set(draft.people.map((p) => p.id));
-    const tasks = db.tasks.filter(
-      (t) =>
-        !statusIds.has(t.statusId) ||
-        (t.priorityId !== null && !priorityIds.has(t.priorityId)) ||
-        (t.ownerId !== null && !personIds.has(t.ownerId)),
-    ).length;
-    const subtasks = db.tasks.flatMap((t) => t.subtasks).filter((s) => !s.done && s.statusId !== null && !statusIds.has(s.statusId)).length;
-    if (tasks + subtasks) {
-      const ok = await confirmDialog({
-        title: 'Remove labels in use?',
-        message: `${countWork(tasks, subtasks)} ${tasks + subtasks === 1 ? 'uses' : 'use'} a status, priority or person you removed. They will move to the first “To do” status, or lose their priority or owner.`,
-        confirmLabel: 'Save changes',
-      });
-      if (!ok) return;
-    }
-    const edited: Settings = {
+    setSaving(true);
+    const now = await saveSettings(db.settings, {
       ...draft,
       statuses: draft.statuses.map(trimName),
       priorities: draft.priorities.map(trimName),
       people: draft.people.map(trimName),
-    };
-    setDraft(edited);
-    saveSettings(db.settings, edited);
+    });
+    setSaving(false);
+    if (!now) return;
+    // Nothing is left to save now, except what was edited since.
+    saved.current = now;
+    setDraft((current) => rebase(draft, current, now));
   };
 
   return (
@@ -178,7 +164,7 @@ export function SettingsPage() {
           <button type="button" className="btn" disabled={!dirty} onClick={() => setDraft(db.settings)}>
             Discard changes
           </button>
-          <button type="button" className="btn primary" disabled={!dirty || errors.length > 0} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={!dirty || errors.length > 0 || saving} onClick={() => void save()}>
             Save changes
           </button>
         </div>

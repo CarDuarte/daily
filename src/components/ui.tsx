@@ -20,7 +20,7 @@ import type { Label } from '../types';
 
 // ---------- Escape closes only the most recently opened layer
 
-const escapeStack: { current: () => void }[] = [];
+const escapeStack: { current: () => void; isTask: boolean }[] = [];
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !escapeStack.length) return;
@@ -28,20 +28,30 @@ document.addEventListener('keydown', (e) => {
   escapeStack[escapeStack.length - 1].current();
 });
 
-export function useEscape(handler: () => void, active = true) {
+export function useEscape(handler: () => void, active = true, isTask = false) {
   const ref = useRef(handler);
   useLayoutEffect(() => {
     ref.current = handler;
   });
   useEffect(() => {
     if (!active) return;
-    const entry = { current: () => ref.current() };
+    const entry = { current: () => ref.current(), isTask };
     escapeStack.push(entry);
     return () => {
       const i = escapeStack.indexOf(entry);
       if (i >= 0) escapeStack.splice(i, 1);
     };
-  }, [active]);
+  }, [active, isTask]);
+}
+
+/**
+ * For just before an open task closes because someone goes back. Many fields save when you leave them,
+ * so the one you are typing in is left first. A dialog or a list that was opened over the task goes with it.
+ */
+export function leaveTask() {
+  (document.activeElement as HTMLElement | null)?.blur();
+  const task = escapeStack.findIndex((layer) => layer.isTask);
+  if (task >= 0) for (const layer of escapeStack.slice(task + 1).reverse()) layer.current();
 }
 
 // ---------- The keyboard in a layer: a task, a dialog, a menu or another small window
@@ -66,6 +76,20 @@ function giveBack(layer: Element) {
 }
 
 /**
+ * Stands before or after a layer and sends Tab round to its other end. Watching the last control
+ * instead would skip parts of a date field, which has several to tab through.
+ */
+function guard(layer: HTMLElement, place: 'before' | 'after'): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'focus-guard';
+  el.tabIndex = 0;
+  el.setAttribute('aria-hidden', 'true');
+  el.addEventListener('focus', () => (controlsIn(layer).at(place === 'before' ? -1 : 0) ?? layer).focus());
+  layer[place](el);
+  return el;
+}
+
+/**
  * Moves the focus into a layer when it opens, keeps Tab inside, and gives the focus back when it
  * closes. Without a `first`, the layer itself gets it, so a screen reader reads out its name. A field
  * inside that takes the focus by itself keeps it.
@@ -80,18 +104,9 @@ export function useLayer(ref: RefObject<HTMLElement | null>, { open = true, open
     openers.set(layer, opener ?? before);
     const again = layer.contains(inside.current) ? inside.current : null;
     if (!layer.contains(document.activeElement)) (again ?? first?.(layer) ?? layer).focus({ preventScroll: true });
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
-      const controls = controlsIn(layer);
-      const at = document.activeElement;
-      const leaves = e.shiftKey ? at === layer || at === controls[0] : !controls.length || at === controls.at(-1);
-      if (!leaves) return;
-      e.preventDefault();
-      (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
-    };
-    layer.addEventListener('keydown', onKeyDown);
+    const guards = [guard(layer, 'before'), guard(layer, 'after')];
     return () => {
-      layer.removeEventListener('keydown', onKeyDown);
+      for (const el of guards) el.remove();
       // Unless someone has clicked elsewhere by now.
       const at = document.activeElement as HTMLElement | null;
       inside.current = at;

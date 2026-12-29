@@ -32,5 +32,12 @@ function rebaseLabels(base: Label[], draft: Label[], current: Label[]): Label[] 
   const inBoth = (labels: Label[], other: Label[]) => labels.map((l) => l.id).filter((id) => other.some((o) => o.id === id));
   const reordered = !sameValue(inBoth(base, draft), inBoth(draft, base));
   if (reordered) return [...edited.values(), ...current.filter(isNew)];
-  return [...current.filter((l) => edited.has(l.id) || isNew(l)).map((l) => edited.get(l.id) ?? l), ...[...edited.values()].filter((l) => !now.has(l.id))];
+  const merged = current.filter((l) => edited.has(l.id) || isNew(l)).map((l) => edited.get(l.id) ?? l);
+  // One that was added here goes behind the same label as on the page.
+  draft.forEach((label, i) => {
+    if (before.has(label.id) || now.has(label.id)) return;
+    const behind = draft.slice(0, i).findLast((l) => merged.some((m) => m.id === l.id));
+    merged.splice(behind ? merged.findIndex((m) => m.id === behind.id) + 1 : 0, 0, label);
+  });
+  return merged;
 }

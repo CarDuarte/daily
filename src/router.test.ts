@@ -49,6 +49,8 @@ function fakeWindow() {
 
 let browser: ReturnType<typeof fakeWindow>;
 let stop: () => void;
+const left = vi.fn(() => void leftFrom.push(openTaskAtom.get()));
+const leftFrom: (string | null)[] = [];
 const moment = () => vi.runAllTimers();
 const open = () => openTaskAtom.get();
 
@@ -57,7 +59,8 @@ beforeEach(() => {
   browser = fakeWindow();
   vi.stubGlobal('window', browser);
   openTaskAtom.set(null);
-  stop = followHistory();
+  leftFrom.length = 0;
+  stop = followHistory(left);
 });
 afterEach(() => {
   moment();
@@ -129,8 +132,21 @@ describe('an open task', () => {
     showTask('t1');
     stop();
     openTaskAtom.set(null);
-    stop = followHistory();
-    expect(open()).toBe('t1');
+    stop = followHistory(left);
+    expect([open(), leftFrom]).toEqual(['t1', []]);
+  });
+
+  it('is still there when it is said that it closes, so what is being typed can be saved', () => {
+    showTask('t1');
+    browser.history.back();
+    moment();
+    showTask('t2');
+    navigate({ page: 'settings' });
+    moment();
+    showTask('t3');
+    showTask(null); // Closed by hand, which takes the focus out of the field by itself.
+    moment();
+    expect(leftFrom).toEqual(['t1', 't2']);
   });
 });
 
