@@ -7,6 +7,8 @@ import { createApp } from './app.js';
 import { createFileStorage } from './storage/file.js';
 import { createStorageFromEnv } from './storage/index.js';
 import { serve } from './test-client.js';
+import { buildSeed } from '../src/lib/logic.ts';
+import { toCollections } from '../src/lib/wire.ts';
 
 const cleanups = [];
 afterEach(async () => {
@@ -95,6 +97,14 @@ describe('API on your own computer, with file storage', () => {
     expect((await client.post(`/backups/${before.id}/restore`)).status).toBe(200);
     expect((await client.get('/state')).body.collections.projects).toEqual([{ id: 'p1', name: 'Old' }]);
     expect((await client.get(`/backups/${encodeURIComponent('../db.json')}`)).status).toBe(404);
+  });
+
+  it('knows every kind of record that the app stores', async () => {
+    const client = await open();
+    const kinds = Object.keys(toCollections(buildSeed('2026-11-03')));
+    expect((await client.post('/batch', { put: kinds.map((c) => ({ c, d: { id: 'x' } })) })).status).toBe(200);
+    const { collections } = (await client.get('/state')).body;
+    expect(kinds.filter((c) => collections[c]?.length !== 1)).toEqual([]);
   });
 
   it('rejects unknown collections, bad ids and anything that isn’t JSON', async () => {

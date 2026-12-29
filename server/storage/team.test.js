@@ -34,12 +34,14 @@ describe('Postgres storage, shared by several people', () => {
     const { ana, ben } = await team();
     await ana.apply(
       change(project('p'), task('shared'), { c: 'meta', d: { id: 'settings', people: [] } }, { c: 'meta', d: { id: 'timer', timer: 1 } },
-        { c: 'activities', d: { id: 'a1' } }, { c: 'dayNotes', d: { id: '2026-11-03', text: 'Private thought' } }, { c: 'plans', d: { id: 'shared', date: '2026-11-03' } }),
+        { c: 'activities', d: { id: 'a1' } }, { c: 'dayNotes', d: { id: '2026-11-03', text: 'Private thought' } }, { c: 'plans', d: { id: 'shared', date: '2026-11-03' } },
+        { c: 'kept', d: { id: 'shared', keptOn: '2026-11-03' } }),
     );
     const seen = (await ben.state()).collections;
     expect(seen.tasks).toHaveLength(1);
     expect(seen.meta).toEqual([{ id: 'settings', people: [] }]);
-    expect([...seen.activities, ...seen.dayNotes, ...seen.plans]).toEqual([]);
+    expect([...seen.activities, ...seen.dayNotes, ...seen.plans, ...seen.kept]).toEqual([]);
+    expect((await ana.state()).collections.kept).toEqual([{ id: 'shared', keptOn: '2026-11-03' }]);
     // The same key in someone else's space is another record.
     await ben.apply(change({ c: 'dayNotes', d: { id: '2026-11-03', text: 'Mine' } }));
     expect((await ana.state()).collections.dayNotes).toEqual([{ id: '2026-11-03', text: 'Private thought' }]);

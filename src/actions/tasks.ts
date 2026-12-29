@@ -74,21 +74,25 @@ export const updateTask = (id: string, patch: Partial<Task>) =>
   updateTasks([id], patch, undefined, 'notes' in patch ? `notes/${id}` : undefined);
 
 /** Ticks a task done, or reopens it as not started. */
-export function setTaskDone(id: string, done: boolean) {
+export function setTaskDone(id: string, done: boolean): Step | null {
   const settings = db().settings;
   const target = done ? firstOfKind(settings, 'done')?.id : defaultStatusId(settings);
-  if (target) updateTasks([id], { statusId: target }, done ? 'finish task' : 'reopen task');
+  return target ? updateTasks([id], { statusId: target }, done ? 'finish task' : 'reopen task') : null;
+}
+
+/** Deletes tasks without a word, for a caller that says so itself. */
+export function removeTasks(ids: Iterable<string>): Step | null {
+  const tasks = new Set(ids);
+  if (!tasks.size) return null;
+  if (tasks.has(openTaskAtom.get() ?? '')) openTaskAtom.set(null);
+  const label = tasks.size === 1 ? 'delete task' : `delete ${tasks.size} tasks`;
+  return commit({ put: unlinkPuts(db(), null, tasks), del: [...tasks].map((id) => del('tasks', id)) }, label);
 }
 
 /** Deletes tasks right away; the message offers to take it back. */
 export function deleteTasks(ids: Iterable<string>) {
-  const d = db();
   const tasks = new Set(ids);
-  if (!tasks.size) return;
-  if (tasks.has(openTaskAtom.get() ?? '')) openTaskAtom.set(null);
-  const label = tasks.size === 1 ? 'delete task' : `delete ${tasks.size} tasks`;
-  const step = commit({ put: unlinkPuts(d, null, tasks), del: [...tasks].map((id) => del('tasks', id)) }, label);
-  toastUndo(tasks.size === 1 ? 'Task deleted.' : `${tasks.size} tasks deleted.`, step);
+  if (tasks.size) toastUndo(tasks.size === 1 ? 'Task deleted.' : `${tasks.size} tasks deleted.`, removeTasks(tasks));
 }
 
 export function duplicateTask(id: string): Task | null {

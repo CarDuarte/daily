@@ -3,6 +3,7 @@ export * from './day';
 export * from './feedback';
 export * from './files';
 export * from './projects';
+export * from './review';
 export * from './session';
 export * from './settings';
 export { historyAtom, redo, undo } from './store';

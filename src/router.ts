@@ -7,6 +7,7 @@ export type Route =
   | { page: 'home' }
   | { page: 'today'; date: string | null }
   | { page: 'work' }
+  | { page: 'review' }
   | { page: 'projects' }
   | { page: 'project'; id: string }
   | { page: 'report' }
@@ -29,6 +30,8 @@ export function parseRoute(hash: string): Route {
       return { page: 'today', date: parts[1] && isDateKey(parts[1]) ? parts[1] : null };
     case 'work':
       return { page: 'work' };
+    case 'review':
+      return { page: 'review' };
     case 'projects':
       return parts[1] ? { page: 'project', id: parts[1] } : { page: 'projects' };
     case 'report':
@@ -47,6 +50,7 @@ export function hrefOf(route: Route, query = ''): string {
     home: '',
     today: route.page === 'today' && route.date ? `today/${route.date}` : 'today',
     work: 'work',
+    review: 'review',
     projects: 'projects',
     project: route.page === 'project' ? `projects/${encodeURIComponent(route.id)}` : '',
     report: 'report',

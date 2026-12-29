@@ -66,6 +66,7 @@ export function fromServer(cols: RawCollections): DB | null {
   };
   const settings: Settings = { ...readLabels(stored), ...readPrefs({ ...earlier, ...meta.get('prefs') }) };
   const plans = Object.fromEntries((cols.plans ?? []).map((r) => [r.id, typeof r.date === 'string' ? r.date : null]));
+  const kept = Object.fromEntries((cols.kept ?? []).flatMap((r) => (typeof r.keptOn === 'string' ? [[r.id, r.keptOn]] : [])));
   return withPrefs({
     settings,
     timer: (meta.get('timer')?.timer as Timer | null | undefined) ?? null,
@@ -80,6 +81,7 @@ export function fromServer(cols: RawCollections): DB | null {
     routineChecks: Object.fromEntries((cols.routineChecks ?? []).map((r) => [r.id, list<string>(r.routineIds)])),
     dayNotes: Object.fromEntries((cols.dayNotes ?? []).map((r) => [r.id, typeof r.text === 'string' ? r.text : ''])),
     plans,
+    kept,
   });
 }
 
@@ -97,6 +99,7 @@ export function toCollections(db: DB): Record<WireCollection, WireRecord[]> {
     routineChecks: Object.entries(db.routineChecks).map(([id, routineIds]) => ({ id, routineIds })),
     dayNotes: Object.entries(db.dayNotes).map(([id, text]) => ({ id, text })),
     plans: db.tasks.filter((t) => t.plannedFor).map((t) => ({ id: t.id, date: t.plannedFor })),
+    kept: Object.entries(db.kept).map(([id, keptOn]) => ({ id, keptOn })),
   };
 }
 
@@ -112,6 +115,7 @@ export function recordOf(db: DB, c: WireCollection, id: string): RawRecord | und
     const plannedFor = db.tasks.find((t) => t.id === id)?.plannedFor;
     return id in db.plans || plannedFor ? { id, date: plannedFor ?? null } : undefined;
   }
+  if (c === 'kept') return id in db.kept ? { id, keptOn: db.kept[id] } : undefined;
   if (id === 'settings') return { id, ...labelsOf(db.settings) };
   if (id === 'prefs') return { id, ...prefsOf(db.settings) };
   return id === 'timer' ? { id, timer: db.timer } : undefined;
@@ -142,7 +146,7 @@ export const onlyChanged = <T extends object>(opened: object, now: T): Partial<T
   Object.fromEntries(changedFields(opened, now).map((key) => [key, now[key as keyof T]])) as Partial<T>;
 
 /** These have one value each, so they are always stored whole. */
-const WHOLE: WireCollection[] = ['routineChecks', 'dayNotes', 'plans'];
+const WHOLE: WireCollection[] = ['routineChecks', 'dayNotes', 'plans', 'kept'];
 
 /** With `active` the time of a change is stored even when no other field differs. */
 function difference(c: WireCollection, before: RawRecord | undefined, after: RawRecord, active: boolean): Put | null {
@@ -276,6 +280,9 @@ export function applyStored(db: DB, changes: Changes): DB {
     } else if (c === 'plans') {
       next.plans = { ...next.plans, [d.id]: typeof rec.date === 'string' ? rec.date : null };
       planned.add(d.id);
+    } else if (c === 'kept' && typeof rec.keptOn === 'string') {
+      // The field isn't called "date", because a tab from before there were reviews takes these for plans.
+      next.kept = { ...next.kept, [d.id]: rec.keptOn };
     }
   }
 

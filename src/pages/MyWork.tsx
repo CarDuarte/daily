@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { ChevronDown, ChevronRight, ListTodo } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, ListTodo } from 'lucide-react';
 import { FilterBar, NoMatches } from '../components/FilterBar';
 import { BulkBar, Selectable, SelectAll, SelectToggle } from '../components/Selection';
 import { DateCell, OwnerCell, PriorityCell, ProgressCell, ProjectChip, StatusCell, TaskTitleCell } from '../components/TaskCells';
@@ -9,7 +9,9 @@ import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { isFiltering, matcher, readFilter, setParam, writeFilter } from '../lib/filter';
 import { byOrder, isDone, priorityRank, statusOf } from '../lib/logic';
 import { personOf } from '../lib/people';
-import { useQuery } from '../router';
+import { IDLE_DAYS, toReview } from '../lib/review';
+import { tagsByUse, underTags } from '../lib/tags';
+import { hrefOf, useQuery } from '../router';
 import { useDb, useMe } from '../state';
 import type { DB, Task } from '../types';
 
@@ -19,6 +21,7 @@ const GROUPINGS = [
   { value: 'status', label: 'By status' },
   { value: 'priority', label: 'By priority' },
   { value: 'owner', label: 'By owner' },
+  { value: 'tag', label: 'By tag' },
 ] as const;
 type GroupBy = (typeof GROUPINGS)[number]['value'];
 
@@ -31,7 +34,8 @@ interface Section {
 
 export function MyWorkPage() {
   const db = useDb();
-  const me = personOf(db.settings, useMe().id);
+  const account = useMe();
+  const me = personOf(db.settings, account.id);
   const [query, setQuery] = useQuery();
   const [usualGrouping, setUsualGrouping] = useLocalState<GroupBy>('daily.work.groupBy', 'due');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -42,13 +46,18 @@ export function MyWorkPage() {
   const filter = useMemo(() => readFilter(query), [query]);
   const showDone = params.has('done') || filter.picked.status.some((id) => statusOf(db.settings, id).kind === 'done');
 
-  const { sections, visible } = useMemo(() => {
+  const { shown, visible } = useMemo(() => {
     const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
     const inScope = db.tasks.filter((t) => !archived.has(t.projectId) && (showDone || !isDone(db.settings, t)));
-    return { visible: inScope, sections: buildSections(db, inScope.filter(matcher(filter, db)), groupBy) };
-  }, [db, filter, showDone, groupBy]);
+    return { visible: inScope, shown: inScope.filter(matcher(filter, db)) };
+  }, [db, filter, showDone]);
+  // Tags stay in the order they have when you choose the list. Otherwise finishing a task could move
+  // the section you are working in.
+  const tags = useMemo(() => tagsByUse(shown), [filter, showDone, groupBy]);
+  const sections = useMemo(() => buildSections(db, shown, groupBy, tags), [db, shown, groupBy, tags]);
 
-  const order = sections.filter((s) => !collapsed.has(s.key)).flatMap((s) => s.tasks.map((t) => t.id));
+  const rows = sections.filter((s) => !collapsed.has(s.key)).flatMap((s) => s.tasks.map((t) => ({ id: t.id, section: s.key })));
+  const review = useMemo(() => toReview(db, account.id, todayKey()).length, [db, account.id]);
   const onlyMine = me !== null && filter.picked.owner.length === 1 && filter.picked.owner[0] === me.id;
   const toggle = (key: string) =>
     setCollapsed((current) => {
@@ -63,19 +72,29 @@ export function MyWorkPage() {
       <header className="page-head">
         <div>
           <h1>My work</h1>
-          <p className="page-sub">Tasks from all projects, {showDone ? 'including' : 'without'} finished ones.</p>
+          <p className="page-sub">
+            Tasks from all projects, {showDone ? 'including' : 'without'} finished ones.
+            {groupBy === 'tag' && ' One with several tags is under each of them.'}
+          </p>
         </div>
-        {me && (
-          <Segmented
-            value={onlyMine ? 'mine' : 'all'}
-            onChange={(v) => setQuery(writeFilter(query, { ...filter, picked: { ...filter.picked, owner: v === 'mine' ? [me.id] : [] } }))}
-            label="Whose tasks"
-            options={[
-              { value: 'all', label: 'Everyone’s' },
-              { value: 'mine', label: 'Mine' },
-            ]}
-          />
-        )}
+        <div className="page-actions">
+          {me && (
+            <Segmented
+              value={onlyMine ? 'mine' : 'all'}
+              onChange={(v) => setQuery(writeFilter(query, { ...filter, picked: { ...filter.picked, owner: v === 'mine' ? [me.id] : [] } }))}
+              label="Whose tasks"
+              options={[
+                { value: 'all', label: 'Everyone’s' },
+                { value: 'mine', label: 'Mine' },
+              ]}
+            />
+          )}
+          {review > 0 && (
+            <a className="btn" href={hrefOf({ page: 'review' })} title={`Go through open tasks untouched for ${IDLE_DAYS} days or more, one at a time`}>
+              <History size={15} aria-hidden="true" /> Review <span className="count">{review}</span>
+            </a>
+          )}
+        </div>
       </header>
       <div className="toolbar">
         <FilterBar tasks={visible} facets={['status', 'priority', 'owner', 'tag', 'project']} extra={params.has('group') ? '' : `group=${groupBy}`} />
@@ -111,7 +130,7 @@ export function MyWorkPage() {
           </EmptyState>
         )
       ) : (
-        <Selectable ids={order}>
+        <Selectable rows={rows}>
           <div className="board-scroll">
             {sections.map((section) => {
               const isCollapsed = collapsed.has(section.key);
@@ -142,7 +161,7 @@ export function MyWorkPage() {
                         <div className="cell center cell-due">Due</div>
                       </div>
                       {section.tasks.map((t) => (
-                        <WorkRow key={t.id} task={t} />
+                        <WorkRow key={t.id} task={t} section={section.key} />
                       ))}
                     </div>
                   )}
@@ -157,7 +176,7 @@ export function MyWorkPage() {
   );
 }
 
-function WorkRow({ task }: { task: Task }) {
+function WorkRow({ task, section }: { task: Task; section: string }) {
   const db = useDb();
   const project = db.projects.find((p) => p.id === task.projectId);
   return (
@@ -165,7 +184,7 @@ function WorkRow({ task }: { task: Task }) {
       className={`wrow work-row${isDone(db.settings, task) ? ' is-done' : ''}`}
       style={project ? ({ '--stop': fillOf(project.color) } as CSSProperties) : undefined}
     >
-      <TaskTitleCell task={task} />
+      <TaskTitleCell task={task} section={section} />
       <div className="cell cell-project">{project && <ProjectChip project={project} />}</div>
       <StatusCell task={task} />
       <PriorityCell task={task} />
@@ -176,7 +195,7 @@ function WorkRow({ task }: { task: Task }) {
   );
 }
 
-function buildSections(db: DB, tasks: Task[], groupBy: GroupBy): Section[] {
+function buildSections(db: DB, tasks: Task[], groupBy: GroupBy, tags: string[]): Section[] {
   const { settings } = db;
   const byDue = (a: Task, b: Task) =>
     (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
@@ -213,6 +232,9 @@ function buildSections(db: DB, tasks: Task[], groupBy: GroupBy): Section[] {
     ]
       .map((s) => ({ ...s, tasks: sorted(s.tasks) }))
       .filter((s) => s.tasks.length);
+  }
+  if (groupBy === 'tag') {
+    return underTags(tasks, tags).map(({ tag, tasks: tagged }) => ({ key: tag === null ? 'none' : `#${tag}`, title: tag === null ? 'No tags' : `#${tag}`, tasks: sorted(tagged) }));
   }
 
   const today = todayKey();

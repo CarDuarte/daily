@@ -228,6 +228,7 @@ export function additions(here: DB, given: DB, adder: Adder): Adding {
       subtasks: t.subtasks.map((s) => ({ ...s, statusId: status(s.statusId) })),
       files: [],
     } as Task);
+    if (file.kept[t.id]) add('kept', { id, keptOn: file.kept[t.id] } as WireRecord);
     added.tasks++;
   }
 

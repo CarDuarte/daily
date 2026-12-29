@@ -171,6 +171,12 @@ describe('the copy in this browser', () => {
     vi.mocked(modules.api.api.state).mockClear();
     expect(await modules.sync.showCopy()).toBe(true);
   };
+  /** Opens it again and looks for what is new. Returns the version that is asked for then. */
+  const reopen = async (collections: RawCollections) => {
+    await openAgain(collections);
+    await modules.sync.sync('refresh');
+    return vi.mocked(modules.api.api.state).mock.lastCall![0];
+  };
 
   it('is shown at once, and only what is newer is loaded', async () => {
     others({ put: [{ c: 'updates', d: update }], del: [] });
@@ -194,6 +200,27 @@ describe('the copy in this browser', () => {
     expect(api.state).toHaveBeenCalledWith(null);
     expect(screen().updates).toEqual([update]);
     expect(titleOf(screen())).toBe('Changed while offline');
+  });
+
+  it('is brought up to date with only what changed since', async () => {
+    expect(await reopen(toCollections(server.db) as RawCollections)).toBe(String(server.version));
+  });
+
+  it('is loaded again when a version of the app made it that didn’t know every kind of record yet', async () => {
+    server.db = { ...server.db, kept: { 'seed-t1': '2026-11-03' } };
+    const { kept: _, ...before } = toCollections(server.db) as RawCollections;
+    expect(await reopen(before)).toBeNull();
+    expect(screen().kept).toEqual({ 'seed-t1': '2026-11-03' });
+  });
+
+  it('is loaded again even if an edit that was still waiting goes first, and changes who sees a project', async () => {
+    server.fail = offline;
+    rename('Waiting');
+    await modules.sync.sync();
+    server.fail = null;
+    vi.mocked(modules.api.api.batch).mockImplementationOnce(async () => ({ base: null, version: String(++server.version) }));
+    const { kept: _, ...before } = toCollections(server.db) as RawCollections;
+    expect(await reopen(before)).toBeNull();
   });
 });
 

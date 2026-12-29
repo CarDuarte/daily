@@ -199,12 +199,13 @@ function SubtasksBadge({ task: { subtasks }, done }: { task: Task; done: boolean
   );
 }
 
-export function TaskTitleCell({ task }: { task: Task }) {
+/** `section` is where this row is, in a list that can have the same task in several. */
+export function TaskTitleCell({ task, section }: { task: Task; section?: string }) {
   const { settings } = useDb();
   const done = isDone(settings, task);
   return (
     <div className="cell cell-title">
-      <SelectBox task={task} />
+      <SelectBox task={task} section={section} />
       <CheckCircle
         checked={done}
         onChange={(v) => setTaskDone(task.id, v)}

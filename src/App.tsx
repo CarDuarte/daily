@@ -13,6 +13,7 @@ import { LoginPage, SetupPage, WelcomePage } from './pages/Login';
 import { MyWorkPage } from './pages/MyWork';
 import { ProjectsPage } from './pages/Projects';
 import { ReportPage } from './pages/Report';
+import { ReviewPage } from './pages/Review';
 import { SettingsPage } from './pages/Settings';
 import { TodayPage } from './pages/Today';
 import { type Route, useRoute } from './router';
@@ -95,6 +96,7 @@ const TITLES: Record<Route['page'], string> = {
   home: 'Home',
   today: 'Today',
   work: 'My work',
+  review: 'Review',
   projects: 'Projects',
   project: 'Project',
   report: 'Report',
@@ -135,6 +137,9 @@ function Shell() {
       break;
     case 'work':
       page = <MyWorkPage />;
+      break;
+    case 'review':
+      page = <ReviewPage />;
       break;
     case 'projects':
       page = <ProjectsPage />;

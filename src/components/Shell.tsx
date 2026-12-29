@@ -35,6 +35,9 @@ function sameRoute(a: Route, b: Route): boolean {
   return true;
 }
 
+/** The review has no item of its own: it goes through the tasks in My work. */
+const isPartOf = (item: Route, route: Route) => item.page === 'work' && route.page === 'review';
+
 interface NavItem {
   route: Route;
   label: string;
@@ -93,7 +96,7 @@ export function Sidebar({ route, open }: { route: Route; open: boolean }) {
           const current = sameRoute(item.route, route);
           return (
             <li key={item.label}>
-              <a href={hrefOf(item.route)} className={`nav-item${current ? ' active' : ''}`} aria-current={current ? 'page' : undefined}>
+              <a href={hrefOf(item.route)} className={`nav-item${current || isPartOf(item.route, route) ? ' active' : ''}`} aria-current={current ? 'page' : undefined}>
                 <item.icon size={18} aria-hidden="true" />
                 <span className="grow">{item.label}</span>
                 <NavCount item={item} />
@@ -225,7 +228,7 @@ function TabBar({ onMore }: { onMore: () => void }) {
     <nav className="tabbar" aria-label="Pages">
       {items.map((item) => {
         const current = sameRoute(item.route, route);
-        const inside = item.route.page === 'projects' && route.page === 'project';
+        const inside = isPartOf(item.route, route) || (item.route.page === 'projects' && route.page === 'project');
         return (
           <a
             key={item.label}

@@ -112,7 +112,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
   const tasks = allTasks.filter((t) => (showDone || !isDone(settings, t)) && fits(t)).sort(byOrder);
   if (sort) tasks.sort(comparator(sort, settings));
   const filtering = isFiltering(filter);
-  const order = view === 'table' ? groups.filter((g) => !g.collapsed).flatMap((g) => tasks.filter((t) => t.groupId === g.id).map((t) => t.id)) : [];
+  const rows = view === 'table' ? groups.filter((g) => !g.collapsed).flatMap((g) => tasks.filter((t) => t.groupId === g.id)) : [];
 
   return (
     <div className="page board-page">
@@ -143,7 +143,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
       {filtering && !tasks.length ? (
         <NoMatches>{hideDone && allTasks.some(fits) ? 'Only finished tasks match, and those are hidden.' : undefined}</NoMatches>
       ) : view === 'table' ? (
-        <Selectable ids={order}>
+        <Selectable rows={rows}>
           <TableView projectId={project.id} groups={groups} tasks={tasks} filtered={filtering || hideDone} filtering={filtering} />
           <BulkBar />
         </Selectable>

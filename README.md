@@ -16,8 +16,15 @@ the day. Use it alone on your computer, or online with an account for each perso
   who wrote them and when, newest first. The task's owner hears about what others write, and `@name`
   notifies someone else.
 - **Find and change many tasks at once**: filter by status, priority, owner, tag or due date, sort
-  by any column, tick tasks (Shift+click for a range) and change them together. A filter can be
-  saved as a **view** in the sidebar.
+  by any column, tick tasks (Shift+click for a range) and change them together. **My work** has the
+  tasks of all projects, grouped by due date, project, status, priority, owner or tag; one with
+  several tags is under each of them. A filter can be saved as a **view** in the sidebar, together
+  with the grouping.
+- **Review** (`G V`, or from Home and My work): goes through open tasks that nothing happened on for
+  14 days, one at a time and the longest untouched first, so those without a due date aren't
+  forgotten. Keep a task as it is, plan it for today, give it a due date or another status, finish it
+  or delete it; on a computer each of these has a key. What you keep comes back after 30 days. Tasks
+  that are planned or due today or later are left out.
 - **Quick add** (`N`): write a task in one line, like
   `Renew certificate friday !high #security @ana ~2h`. Also `every monday` and `/project`.
 - **Automations**: "when this happens, do that" rules per project or for all of them. For example,
@@ -106,8 +113,9 @@ pull requests from this repository get a preview.
   edit your own; like anything in a project, everyone who sees one can delete it. `@name` only
   reaches people who see the project, and Daily says so while you write. The notification quotes
   the beginning of the update.
-- **Personal** to each account: the time log and timer, routines, daily notes, the day's plan,
-  starred projects, saved views and notifications.
+- **Personal** to each account: the time log and timer, routines, daily notes, the day's plan, what
+  you kept in a review, starred projects, saved views and notifications. A review shows your own
+  tasks and those of nobody.
 - **Admins** can also invite and remove people, import data and restore backups. An import only
   adds: what is in the file becomes the admin's own, and nothing that is there changes. Restoring a
   backup is the only thing that replaces data: the projects that admin sees go back for everyone.
@@ -188,7 +196,7 @@ update daily_spaces set epoch = epoch + 1000 where space = 'team';
 
 ```
 src/                React app (TypeScript)
-  pages/            Home, Today, My work, Projects, Board, Report, Settings, sign-in
+  pages/            Home, Today, My work, Review, Projects, Board, Report, Settings, sign-in
   components/       Shared controls, task drawer, dialogs, automations, search, charts
   actions/          Every change. store.ts adds what follows from it, remembers undo, and saves
   lib/              Rules without a screen: automations, reports, filters, dates, data format
