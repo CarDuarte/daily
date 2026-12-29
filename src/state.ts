@@ -47,7 +47,8 @@ export interface ConfirmRequest {
 }
 
 export type ProjectDialogState = { mode: 'create' } | { mode: 'edit'; id: string } | null;
-export type ActivityDialogState = { activityId?: string; defaults?: Partial<Activity> } | null;
+/** `forgotten` is for how many minutes the timer ran that the entry is about, when that was too long to be true. */
+export type ActivityDialogState = { activityId?: string; defaults?: Partial<Activity>; forgotten?: number } | null;
 
 export interface SyncStatus {
   state: 'saved' | 'saving' | 'waiting';

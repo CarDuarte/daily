@@ -7,17 +7,20 @@ import {
   createRoutine,
   deleteActivity,
   deleteRoutine,
+  discardTimer,
   dismissToast,
   mayReach,
   PROJECT_TEMPLATES,
+  sayLogged,
   startingMembers,
+  stopTimer,
   updateActivity,
   updateProject,
   updateRoutine,
   type ProjectTemplate,
 } from '../actions';
 import { categoricalAt } from '../lib/colors';
-import { formatMinutes, isDateKey, parseDuration, todayKey, WEEKDAY_LETTERS, WEEKDAY_NAMES } from '../lib/dates';
+import { formatDate, formatMinutes, isDateKey, parseDuration, todayKey, WEEKDAY_LETTERS, WEEKDAY_NAMES } from '../lib/dates';
 import { byOrder, isDone, PROJECT_STATUSES } from '../lib/logic';
 import { onlyChanged } from '../lib/wire';
 import { navigate } from '../router';
@@ -236,6 +239,7 @@ export function ActivityDialogHost() {
       key={state.activityId ?? 'new'}
       activityId={state.activityId ?? null}
       defaults={state.defaults ?? {}}
+      forgotten={state.forgotten ?? null}
       onClose={() => activityDialogAtom.set(null)}
     />
   );
@@ -244,10 +248,13 @@ export function ActivityDialogHost() {
 function ActivityDialog({
   activityId,
   defaults,
+  forgotten,
   onClose,
 }: {
   activityId: string | null;
   defaults: Partial<Activity>;
+  /** For how many minutes the timer ran that this is about. It goes on until this is saved. */
+  forgotten: number | null;
   onClose: () => void;
 }) {
   const db = useDb();
@@ -257,7 +264,7 @@ function ActivityDialog({
   const [title, setTitle] = useState(init.title ?? '');
   const [date, setDate] = useState(init.date ?? todayKey());
   const [startTime, setStartTime] = useState(init.startTime ?? '');
-  const [duration, setDuration] = useState(init.minutes ? formatMinutes(init.minutes) : '30m');
+  const [duration, setDuration] = useState(init.minutes ? formatMinutes(init.minutes) : forgotten ? '' : '30m');
   const [projectId, setProjectId] = useState(init.projectId ?? '');
   const [taskId, setTaskId] = useState(init.taskId ?? '');
   const [notes, setNotes] = useState(init.notes ?? '');
@@ -265,6 +272,11 @@ function ActivityDialog({
   useEffect(() => {
     if (activityId && !existing) onClose();
   }, [activityId, existing, onClose]);
+
+  // Stopped or discarded in another tab meanwhile.
+  useEffect(() => {
+    if (forgotten && !db.timer) onClose();
+  }, [forgotten, db.timer, onClose]);
 
   const minutes = parseDuration(duration);
   const durationOk = minutes !== null && minutes > 0 && minutes <= 24 * 60;
@@ -285,7 +297,8 @@ function ActivityDialog({
       taskId: taskId || null,
       notes: notes.trim(),
     };
-    if (opened) updateActivity(opened.id, onlyChanged(opened, data));
+    if (forgotten) sayLogged(stopTimer(data));
+    else if (opened) updateActivity(opened.id, onlyChanged(opened, data));
     else createActivity(data);
     onClose();
   };
@@ -297,7 +310,7 @@ function ActivityDialog({
 
   return (
     <Modal
-      title={existing ? 'Edit logged time' : 'Log time'}
+      title={forgotten ? 'How long did you work?' : existing ? 'Edit logged time' : 'Log time'}
       onClose={onClose}
       width={560}
       footer={
@@ -307,12 +320,17 @@ function ActivityDialog({
               <Trash2 size={15} /> Delete
             </button>
           )}
+          {forgotten && (
+            <button type="button" className="btn danger-ghost" onClick={discardTimer}>
+              <Trash2 size={15} /> Discard timer
+            </button>
+          )}
           <span className="spacer" />
           <button type="button" className="btn" onClick={onClose}>
-            Cancel
+            {forgotten ? 'Keep it running' : 'Cancel'}
           </button>
           <button type="button" className="btn primary" onClick={save} disabled={!valid}>
-            Save
+            {forgotten ? 'Log time' : 'Save'}
           </button>
         </>
       }
@@ -324,9 +342,14 @@ function ActivityDialog({
           save();
         }}
       >
+        {forgotten && (
+          <p className="hint">
+            This timer has been running for {formatMinutes(forgotten)}, since {formatDate(init.date!)} at {init.startTime}. It looks forgotten, so enter how long you really worked.
+          </p>
+        )}
         <label className="field">
           <span>What did you work on?</span>
-          <input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Reviewed server logs" />
+          <input className="input" autoFocus={!forgotten} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Reviewed server logs" />
         </label>
         <div className="field-row">
           <label className="field">
@@ -341,14 +364,15 @@ function ActivityDialog({
             <span>Duration</span>
             <input
               className="input"
+              autoFocus={forgotten !== null}
               value={duration}
               onChange={(e) => setDuration(e.target.value)}
               placeholder="45m, 1h30, 1:15"
-              aria-invalid={!durationOk}
+              aria-invalid={!durationOk && duration !== ''}
             />
           </label>
         </div>
-        {!durationOk && <p className="form-error">Enter a duration like 45m, 1h30 or 1:15 (up to 24 hours).</p>}
+        {!durationOk && !(forgotten && duration === '') && <p className="form-error">Enter a duration like 45m, 1h30 or 1:15 (up to 24 hours).</p>}
         <div className="field-row">
           <label className="field">
             <span>Project</span>

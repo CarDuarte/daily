@@ -10,11 +10,12 @@ import {
   selectingAtom,
   selectionAtom,
   toastsAtom,
+  type ActivityDialogState,
   type ConfirmRequest,
   type Toast,
 } from '../state';
 import { showTask } from '../router';
-import type { Activity, Task } from '../types';
+import type { Task } from '../types';
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -62,5 +63,5 @@ export function stopSelecting() {
 }
 export const openNewProject = () => projectDialogAtom.set({ mode: 'create' });
 export const openEditProject = (id: string) => projectDialogAtom.set({ mode: 'edit', id });
-export const openActivityDialog = (state: { activityId?: string; defaults?: Partial<Activity> } = {}) =>
+export const openActivityDialog = (state: NonNullable<ActivityDialogState> = {}) =>
   activityDialogAtom.set(state);

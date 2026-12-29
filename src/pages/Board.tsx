@@ -144,7 +144,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
         <NoMatches>{hideDone && allTasks.some(fits) ? 'Only finished tasks match, and those are hidden.' : undefined}</NoMatches>
       ) : view === 'table' ? (
         <Selectable rows={rows}>
-          <TableView projectId={project.id} groups={groups} tasks={tasks} filtered={filtering || hideDone} filtering={filtering} />
+          <TableView projectId={project.id} groups={groups} tasks={tasks} filtered={filtering || hideDone} filtering={filtering} sorted={sort !== null} />
           <BulkBar />
         </Selectable>
       ) : (
@@ -236,7 +236,7 @@ function BoardHeader({ project, tasks }: { project: Project; tasks: Task[] }) {
 
 // ---------- Table
 
-function TableView({ projectId, groups, tasks, filtered, filtering }: { projectId: string; groups: Group[]; tasks: Task[]; filtered: boolean; filtering: boolean }) {
+function TableView({ projectId, groups, tasks, filtered, filtering, sorted }: { projectId: string; groups: Group[]; tasks: Task[]; filtered: boolean; filtering: boolean; sorted: boolean }) {
   if (!groups.length) {
     return (
       <EmptyState
@@ -257,7 +257,7 @@ function TableView({ projectId, groups, tasks, filtered, filtering }: { projectI
       {groups.map((g) => {
         const own = tasks.filter((t) => t.groupId === g.id);
         // While filtering, groups without a match would only be in the way.
-        return filtering && !own.length ? null : <GroupSection key={g.id} group={g} tasks={own} filtered={filtered} />;
+        return filtering && !own.length ? null : <GroupSection key={g.id} group={g} tasks={own} filtered={filtered} sorted={sorted} />;
       })}
       <button type="button" className="btn ghost add-group" onClick={() => createGroup(projectId)}>
         <Plus size={15} aria-hidden="true" /> Add group
@@ -266,7 +266,7 @@ function TableView({ projectId, groups, tasks, filtered, filtering }: { projectI
   );
 }
 
-function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[]; filtered: boolean }) {
+function GroupSection({ group, tasks, filtered, sorted }: { group: Group; tasks: Task[]; filtered: boolean; sorted: boolean }) {
   const db = useDb();
   const menu = useAnchor();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -357,9 +357,9 @@ function GroupSection({ group, tasks, filtered }: { group: Group; tasks: Task[];
             <div className="cell" />
           </div>
           {tasks.map((t) => (
-            <TaskRow key={t.id} task={t} group={group} />
+            <TaskRow key={t.id} task={t} group={group} sorted={sorted} />
           ))}
-          <AddTaskRow group={group} />
+          <AddTaskRow group={group} sorted={sorted} />
           {tasks.length > 0 && (
             <div className="trow tsummary">
               <div className="cell bar faded" />
@@ -440,9 +440,16 @@ function SortButton({ by, children }: { by: SortKey; children: string }) {
   );
 }
 
-function TaskRow({ task, group }: { task: Task; group: Group }) {
+/** Whether the task being dragged can go to a group. While the board is sorted, its place within one can't be chosen. */
+function useDroppable(group: Group, sorted: boolean): () => boolean {
+  const { tasks } = useDb();
+  return () => dragging !== null && !(sorted && tasks.some((t) => t.id === dragging && t.groupId === group.id));
+}
+
+function TaskRow({ task, group, sorted }: { task: Task; group: Group; sorted: boolean }) {
   const { settings } = useDb();
-  const [over, setOver] = useState<'before' | 'after' | null>(null);
+  const droppable = useDroppable(group, sorted);
+  const [over, setOver] = useState<'before' | 'after' | 'group' | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const menu = useAnchor();
   const today = todayKey();
@@ -451,27 +458,27 @@ function TaskRow({ task, group }: { task: Task; group: Group }) {
       ref={rowRef}
       className={`trow task-row${isDone(settings, task) ? ' is-done' : ''}${over ? ` drop-${over}` : ''}`}
       onDragOver={(e) => {
-        if (!dragging || dragging === task.id) return;
+        if (dragging === task.id || !droppable()) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         const rect = e.currentTarget.getBoundingClientRect();
-        setOver(e.clientY < rect.top + rect.height / 2 ? 'before' : 'after');
+        setOver(sorted ? 'group' : e.clientY < rect.top + rect.height / 2 ? 'before' : 'after');
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
       }}
       onDrop={(e) => {
         e.preventDefault();
-        const place = over ?? 'before';
+        const place = over === 'after' ? 'after' : 'before';
         setOver(null);
-        if (dragging && dragging !== task.id) moveTask(dragging, group.id, task.id, place);
+        if (dragging && dragging !== task.id && droppable()) moveTask(dragging, group.id, sorted ? null : task.id, place);
       }}
     >
       <div className="cell bar" />
       <div
         className="cell handle"
         draggable
-        title="Drag to move"
+        title={sorted ? 'Drag to another group. To choose the place in a group, go back to your own order.' : 'Drag to move'}
         onDragStart={(e) => {
           dragging = task.id;
           e.dataTransfer.effectAllowed = 'move';
@@ -505,8 +512,8 @@ function TaskRow({ task, group }: { task: Task; group: Group }) {
               icon: <Sun size={15} />,
               onSelect: () => updateTask(task.id, { plannedFor: task.plannedFor === today ? null : today }),
             },
-            { label: 'Move up', icon: <ArrowUp size={15} />, onSelect: () => nudgeTask(task.id, -1) },
-            { label: 'Move down', icon: <ArrowDown size={15} />, onSelect: () => nudgeTask(task.id, 1) },
+            { label: 'Move up', icon: <ArrowUp size={15} />, onSelect: () => nudgeTask(task.id, -1), disabled: sorted },
+            { label: 'Move down', icon: <ArrowDown size={15} />, onSelect: () => nudgeTask(task.id, 1), disabled: sorted },
             { label: 'Duplicate', icon: <Copy size={15} />, onSelect: () => duplicateTask(task.id) },
             'separator',
             { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onSelect: () => deleteTasks([task.id]) },
@@ -517,7 +524,8 @@ function TaskRow({ task, group }: { task: Task; group: Group }) {
   );
 }
 
-function AddTaskRow({ group }: { group: Group }) {
+function AddTaskRow({ group, sorted }: { group: Group; sorted: boolean }) {
+  const droppable = useDroppable(group, sorted);
   const [title, setTitle] = useState('');
   const [over, setOver] = useState(false);
   const add = () => {
@@ -530,7 +538,7 @@ function AddTaskRow({ group }: { group: Group }) {
     <div
       className={`trow add-task${over ? ' drop-before' : ''}`}
       onDragOver={(e) => {
-        if (!dragging) return;
+        if (!droppable()) return;
         e.preventDefault();
         setOver(true);
       }}
@@ -538,7 +546,7 @@ function AddTaskRow({ group }: { group: Group }) {
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        if (dragging) moveTask(dragging, group.id, null);
+        if (dragging && droppable()) moveTask(dragging, group.id, null);
       }}
     >
       <div className="cell bar faded" />

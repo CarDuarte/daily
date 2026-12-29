@@ -15,9 +15,9 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { deleteView, discardTimer, logout, openNewProject, startTimer, stopTimer, toast } from '../actions';
+import { deleteView, discardTimer, logout, openNewProject, sayLogged, startTimer, stopTimer } from '../actions';
 import { toneOf } from '../lib/colors';
-import { diffDays, formatClock, formatDate, formatMinutes, formatRelativeInline, todayKey } from '../lib/dates';
+import { formatClock, todayKey } from '../lib/dates';
 import { matcher, readFilter } from '../lib/filter';
 import { planned } from '../lib/insights';
 import { byOrder, isDone, projectProgress } from '../lib/logic';
@@ -279,12 +279,6 @@ function TimerWidget() {
   }
 
   const project = db.projects.find((p) => p.id === timer.projectId);
-  const stop = () => {
-    const activity = stopTimer();
-    if (!activity) return;
-    const near = Math.abs(diffDays(activity.date, todayKey())) <= 1;
-    toast(`Logged ${formatMinutes(activity.minutes)} ${near ? formatRelativeInline(activity.date) : `on ${formatDate(activity.date)}`}.`);
-  };
   return (
     <div className="timer-running" role="group" aria-label="Running timer">
       <span className="pulse" aria-hidden="true" />
@@ -293,7 +287,7 @@ function TimerWidget() {
         {timer.title || 'Untitled'}
         {project ? <span className="muted"> · {project.name}</span> : null}
       </span>
-      <button type="button" className="btn sm primary" onClick={stop}>
+      <button type="button" className="btn sm primary" onClick={() => sayLogged(stopTimer())}>
         <Square size={12} aria-hidden="true" /> Stop
       </button>
       <button type="button" className="icon-btn sm" aria-label="Discard timer" onClick={discardTimer}>

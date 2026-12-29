@@ -23,10 +23,10 @@ const MAX_TASKS = 8;
 
 function useCommands(): Item[] {
   const history = useAtom(historyAtom);
+  const isDark = document.documentElement.dataset.theme === 'dark'; // It can change by itself, with the system's.
   return useMemo(() => {
     const icon = { size: 15, 'aria-hidden': true } as const;
     const command = (key: string, title: string, iconElement: ReactNode, run: () => void, sub?: string): Item => ({ key, section: 'Do', title, icon: iconElement, run, sub });
-    const isDark = document.documentElement.dataset.theme === 'dark';
     return [
       command('new-task', 'New task', <Plus {...icon} />, () => openQuickAdd(), 'N'),
       command('new-project', 'New project', <FolderPlus {...icon} />, openNewProject),
@@ -42,7 +42,7 @@ function useCommands(): Item[] {
       command('export', 'Export everything', <CornerDownLeft {...icon} />, exportData),
       command('shortcuts', 'Keyboard shortcuts', <Keyboard {...icon} />, () => shortcutsAtom.set(true), '?'),
     ];
-  }, [history]);
+  }, [history, isDark]);
 }
 
 export function GlobalSearch() {

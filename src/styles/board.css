@@ -326,6 +326,11 @@
   box-shadow: inset 0 -3px 0 var(--focus);
 }
 
+/* On a sorted board the place in the group isn't chosen by hand, only the group is. */
+.task-row.drop-group {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
 .add-task.drop-before {
   box-shadow: inset 0 3px 0 var(--focus);
 }
