@@ -43,13 +43,17 @@ jobs:
       url: ${{ steps.deploy.outputs.url }}
     env:
       TARGET: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'production' || 'preview' }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      # These two only say which project it is. VERCEL_TOKEN opens the whole Vercel account, with the
+      # database and the files' keys in it, so only the steps that talk to Vercel get it. Those that
+      # install packages or run them must never see it.
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
       # The app reads request bodies itself (Express); Vercel's request helpers would consume them first.
       NODEJS_HELPERS: '0'
     steps:
       - name: Check the Vercel secrets
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           missing=""
           for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
@@ -62,6 +66,8 @@ jobs:
 
       # vercel pull only says "Could not retrieve Project Settings"; this says which secret to fix.
       - name: Check that the token can open the project
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           api() { curl -sS -o response.json -w '%{http_code}' -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com$1"; }
           said() { jq -c '.error // .' response.json 2>/dev/null || cat response.json; }
@@ -108,10 +114,13 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm ci
+      # No package here needs an install script, and one of those is the usual way in for a hacked one.
+      - run: npm ci --ignore-scripts
       - run: npm install --global "vercel@$VERCEL_CLI_VERSION"
 
       - name: Pull the Vercel project settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: vercel pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
 
       # The deployment needs these at runtime; without a database it shows a setup message instead
@@ -125,11 +134,14 @@ jobs:
           for name in SETUP_CODE CRON_SECRET; do
             has "$name" || echo "::notice::$name isn't set for the $TARGET environment in Vercel (Settings > Environment Variables), or it is marked Sensitive and can't be checked from here. SETUP_CODE is needed to create the first account, CRON_SECRET for the morning job."
           done
+          # The build needs none of these values, and would hand them to every package that runs in it.
+          rm -f "$file"
 
+      # Without the token: what it needs to know about the project is in .vercel by now.
       - name: Build
         run: |
           if [ "$TARGET" = production ]; then prod=--prod; else prod=; fi
-          vercel build $prod --token="$VERCEL_TOKEN"
+          vercel build $prod
 
       # GIT_DIR points at a directory that does not exist so that Git finds no repository here. With the
       # repository visible, the CLI sends Vercel the commit's author, and Vercel blocks commits it can't
@@ -138,6 +150,7 @@ jobs:
       - name: Deploy
         id: deploy
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           GIT_DIR: ${{ runner.temp }}/no-git
         run: |
           set -o pipefail
