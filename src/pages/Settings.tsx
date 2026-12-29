@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, History, LogOut, Monitor, Moon, Plus, Repeat, Sun, Tags, Trash2, Upload, Zap } from 'lucide-react';
-import { confirmDialog, exportCsv, exportData, importData, logout, openAutomations, updateSettings } from '../actions';
+import { confirmDialog, exportCsv, exportData, importData, logout, openAutomations, saveSettings } from '../actions';
 import { AccountSection, PeopleSection } from '../components/Accounts';
 import { BackupsDialog, TagsDialog } from '../components/DataTools';
 import { RoutinesDialog } from '../components/Dialogs';
 import { ColorSwatches, Pill, Popover, Segmented, useAnchor } from '../components/ui';
 import { CATEGORICAL, colorName, fillOf, LABEL_COLORS } from '../lib/colors';
+import { taskRows } from '../lib/csv';
 import { todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
-import { ownerOf, priorityOf, statusOf } from '../lib/logic';
+import { rebase } from '../lib/rebase';
 import { countWork } from '../lib/subtasks';
 import { getThemePref, setThemePref, type ThemePref } from '../lib/theme';
+import { sameValue } from '../lib/wire';
 import { sessionAtom, storageAtom, useAtom, useDb, useMe } from '../state';
-import type { DB, Label, Settings, StatusKind } from '../types';
+import type { Label, Settings, StatusKind } from '../types';
 
 function validate(s: Settings): string[] {
   const errors: string[] = [];
@@ -38,13 +40,14 @@ export function SettingsPage() {
   const saved = useRef(db.settings);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Pick up changes from elsewhere (another tab or device) unless there are unsaved edits.
+  // Picks up changes from elsewhere (a dialog here, another tab or device). Unsaved edits stay on top of them.
   useEffect(() => {
-    setDraft((current) => (JSON.stringify(current) === JSON.stringify(saved.current) ? db.settings : current));
+    const before = saved.current;
+    setDraft((current) => rebase(before, current, db.settings));
     saved.current = db.settings;
   }, [db.settings]);
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(db.settings);
+  const dirty = !sameValue(draft, db.settings);
   const errors = validate(draft);
 
   const save = async () => {
@@ -66,12 +69,14 @@ export function SettingsPage() {
       });
       if (!ok) return;
     }
-    updateSettings({
+    const edited: Settings = {
       ...draft,
       statuses: draft.statuses.map(trimName),
       priorities: draft.priorities.map(trimName),
       people: draft.people.map(trimName),
-    });
+    };
+    setDraft(edited);
+    saveSettings(db.settings, edited);
   };
 
   return (
@@ -283,30 +288,6 @@ export function SettingsPage() {
       {dialog === 'backups' && <BackupsDialog onClose={() => setDialog(null)} />}
     </div>
   );
-}
-
-function taskRows(db: DB): (string | number | null)[][] {
-  const { settings } = db;
-  const projects = new Map(db.projects.map((p) => [p.id, p.name]));
-  const groups = new Map(db.groups.map((g) => [g.id, g.name]));
-  return [
-    ['Project', 'Group', 'Task', 'Status', 'Priority', 'Owner', 'Progress %', 'Start', 'Due', 'Completed', 'Estimate (h)', 'Tags', 'Notes'],
-    ...db.tasks.map((t) => [
-      projects.get(t.projectId) ?? '',
-      groups.get(t.groupId) ?? '',
-      t.title,
-      statusOf(settings, t.statusId).name,
-      priorityOf(settings, t.priorityId)?.name ?? '',
-      ownerOf(settings, t.ownerId)?.name ?? '',
-      t.progress,
-      t.startDate,
-      t.dueDate,
-      t.completedAt?.slice(0, 10) ?? null,
-      t.estimateHours,
-      t.tags.join(', '),
-      t.notes,
-    ]),
-  ];
 }
 
 const trimName = (l: Label): Label => ({ ...l, name: l.name.trim() });

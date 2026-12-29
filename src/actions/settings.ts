@@ -1,11 +1,13 @@
 // Settings, saved views, tags, automations and which person is which account.
 
 import { isDateBased } from '../lib/automations';
+import { readFilter, writeFilter } from '../lib/filter';
 import { CATEGORICAL } from '../lib/colors';
 import { addDays, todayKey } from '../lib/dates';
 import { newId } from '../lib/ids';
 import { automationDefaults, defaultStatusId, nextOrder } from '../lib/logic';
 import { subtaskStatus, withStatus } from '../lib/subtasks';
+import { rebase } from '../lib/rebase';
 import { labelsOf, prefsOf } from '../lib/wire';
 import type { Account, Automation, Changes, SavedView, Settings, Subtask } from '../types';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
@@ -53,6 +55,9 @@ export function updateSettings(next: Settings, label = 'change settings'): Step 
 
 const patchSettings = (patch: Partial<Settings>, label: string) => updateSettings({ ...db().settings, ...patch }, label);
 
+/** Saves settings that were edited from `base`, on top of what changed elsewhere in the meantime. */
+export const saveSettings = (base: Settings, edited: Settings) => updateSettings(rebase(base, edited, db().settings));
+
 // ---------- saved views
 
 export function saveView(name: string, query: string): SavedView {
@@ -69,7 +74,7 @@ export const deleteView = (id: string) =>
 
 // ---------- tags
 
-/** Renames a tag on every task and in automations; when the new name exists, the two become one. */
+/** Renames a tag on every task, in automations and in your saved views; when the new name exists, the two become one. */
 export function renameTag(from: string, to: string) {
   const d = db();
   const stamp = now();
@@ -80,7 +85,12 @@ export function renameTag(from: string, to: string) {
     .map((a) => ({ a, next: { ...a, when: inRule(a.when), if: a.if.map(inRule), then: a.then.map(inRule), updatedAt: stamp } }))
     .filter(({ a, next }) => JSON.stringify([a.when, a.if, a.then]) !== JSON.stringify([next.when, next.if, next.then]))
     .map(({ next }) => put('automations', next));
-  toastUndo(`#${from} is now #${to} on ${tasks.length} task${tasks.length === 1 ? '' : 's'}.`, commit({ put: [...tasks, ...rules], del: [] }, 'rename tag'));
+  const views = d.settings.views.map((v) => {
+    const filter = readFilter(v.query);
+    if (!filter.picked.tag.includes(from)) return v;
+    return { ...v, query: writeFilter(v.query, { ...filter, picked: { ...filter.picked, tag: swap(filter.picked.tag) } }) };
+  });
+  toastUndo(`#${from} is now #${to} on ${tasks.length} task${tasks.length === 1 ? '' : 's'}.`, commit({ put: [...tasks, ...rules, ...settingsPuts(d.settings, { ...d.settings, views })], del: [] }, 'rename tag'));
 }
 
 const isAboutTag = (part: object) =>
