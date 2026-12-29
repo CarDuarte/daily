@@ -13,8 +13,10 @@ the day. Use it alone on your computer, or online with an account for each perso
   moves the task's progress along. Dated ones also show on Today, on Home and in the daily reminder,
   and on a board the subtask count turns red when one is overdue.
 - **Find and change many tasks at once**: filter by status, priority, owner, tag or due date, sort
-  by any column, tick tasks (Shift+click for a range) and change them together. A filter can be
-  saved as a **view** in the sidebar.
+  by any column, tick tasks (Shift+click for a range) and change them together. **My work** has the
+  tasks of all projects, grouped by due date, project, status, priority, owner or tag; one with
+  several tags is under each of them. A filter can be saved as a **view** in the sidebar, together
+  with the grouping.
 - **Quick add** (`N`): write a task in one line, like
   `Renew certificate friday !high #security @ana ~2h`. Also `every monday` and `/project`.
 - **Automations**: "when this happens, do that" rules per project or for all of them. For example,

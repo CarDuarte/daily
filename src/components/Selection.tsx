@@ -5,33 +5,35 @@ import { CalendarDays, Check, ChevronDown, FolderInput, Sun, Tag, Trash2, X } fr
 import { deleteTasks, mayReach, moveTasks, select, stopSelecting, updateTasks } from '../actions';
 import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { byOrder } from '../lib/logic';
+import { type Row, tasksBetween } from '../lib/selection';
 import { selectingAtom, selectionAtom, useAtom, useDb } from '../state';
 import type { Label, Task } from '../types';
 import { LabelPicker, Popover, useAnchor, useEscape } from './ui';
 
-/** The ids of a list in the order they are shown, so Shift+click can select everything in between. */
-const OrderContext = createContext<string[]>([]);
-let lastPicked: string | null = null;
+/** The rows of a list in the order they are shown, so Shift+click can select everything in between. */
+const RowsContext = createContext<Row[]>([]);
+let lastPicked: Row | null = null;
 
-export function Selectable({ ids, children }: { ids: string[]; children: ReactNode }) {
+export function Selectable({ rows, children }: { rows: Row[]; children: ReactNode }) {
   const selecting = useAtom(selectingAtom);
   // Leaving the page or filtering a task away also takes it out of the selection.
-  const key = ids.join();
+  const key = rows.map((r) => r.id).join();
   useEffect(() => {
-    const visible = new Set(ids);
+    const visible = new Set(rows.map((r) => r.id));
     const kept = [...selectionAtom.get()].filter((id) => visible.has(id));
     if (kept.length !== selectionAtom.get().size) select(kept);
   }, [key]);
   useEffect(() => stopSelecting, []);
   return (
-    <OrderContext.Provider value={ids}>
+    <RowsContext.Provider value={rows}>
       <div className={selecting ? 'selecting' : undefined}>{children}</div>
-    </OrderContext.Provider>
+    </RowsContext.Provider>
   );
 }
 
-export function SelectBox({ task }: { task: Task }) {
-  const order = useContext(OrderContext);
+/** `section` tells the rows of a task apart in a list that has it more than once. */
+export function SelectBox({ task, section }: { task: Task; section?: string }) {
+  const rows = useContext(RowsContext);
   const selection = useAtom(selectionAtom);
   const ref = useRef<HTMLButtonElement>(null);
   const selected = selection.has(task.id);
@@ -39,7 +41,7 @@ export function SelectBox({ task }: { task: Task }) {
   useLayoutEffect(() => {
     ref.current?.closest('.trow, .wrow')?.toggleAttribute('data-selected', selected);
   }, [selected]);
-  if (!order.length) return null;
+  if (!rows.length) return null;
   return (
     <button
       ref={ref}
@@ -51,14 +53,12 @@ export function SelectBox({ task }: { task: Task }) {
       className={`select-box${selection.size ? ' shown' : ''}`}
       onClick={(e) => {
         const next = new Set(selection);
-        const from = lastPicked === null ? -1 : order.indexOf(lastPicked);
-        const to = order.indexOf(task.id);
-        const range = e.shiftKey && from >= 0 ? order.slice(Math.min(from, to), Math.max(from, to) + 1) : [task.id];
-        for (const id of range) {
+        const row = { id: task.id, section };
+        for (const id of e.shiftKey ? tasksBetween(rows, lastPicked, row) : [task.id]) {
           if (selected) next.delete(id);
           else next.add(id);
         }
-        lastPicked = task.id;
+        lastPicked = row;
         select(next);
       }}
     >
