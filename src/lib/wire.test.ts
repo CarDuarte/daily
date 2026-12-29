@@ -113,7 +113,7 @@ describe('wire format', () => {
 
   it('leaves out a kind of record it doesn’t know, which a newer version on another device may store', () => {
     const unknown = { put: [{ c: 'later', d: { id: seed.tasks[0].id, date: '2026-11-05' } }], del: [{ c: 'later', id: 'x' }] } as unknown as Changes;
-    expect(applyChanges(seed, unknown)).toMatchObject({ tasks: seed.tasks, plans: seed.plans, kept: {} });
+    expect(applyChanges(seed, unknown)).toEqual(seed);
   });
 });
 

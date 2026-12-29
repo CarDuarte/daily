@@ -216,7 +216,7 @@ export function combine(list: Changes[]): Changes {
   return notify.length ? { ...joined, notify } : joined;
 }
 
-/** Applies a batch to the in-memory DB exactly as the server will store it. */
+/** Applies a batch to the in-memory DB exactly as the server will store it. What only a newer version knows is left out. */
 export function applyChanges(db: DB, changes: Changes): DB {
   const next: DB = { ...db };
   const puts = new Map<EntityCollection, Map<string, Put>>();
@@ -229,7 +229,7 @@ export function applyChanges(db: DB, changes: Changes): DB {
       dels.get(c)!.add(id);
     } else if (c === 'meta') {
       if (id === 'timer') next.timer = null;
-    } else {
+    } else if (c in next) {
       next[c] = { ...next[c] } as never;
       delete next[c][id];
       if (c === 'plans') planned.add(id);

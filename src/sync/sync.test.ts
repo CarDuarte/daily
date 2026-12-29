@@ -183,6 +183,16 @@ describe('the copy in this browser', () => {
     expect(await reopen(before)).toBeNull();
     expect(screen().kept).toEqual({ 'seed-t1': '2026-11-03' });
   });
+
+  it('is loaded again even if an edit that was still waiting goes first, and changes who sees a project', async () => {
+    server.fail = offline;
+    rename('Waiting');
+    await modules.sync.sync();
+    server.fail = null;
+    vi.mocked(modules.api.api.batch).mockImplementationOnce(async () => ({ base: null, version: String(++server.version) }));
+    const { kept: _, ...before } = toCollections(server.db) as RawCollections;
+    expect(await reopen(before)).toBeNull();
+  });
 });
 
 describe('two people working on the same things', () => {

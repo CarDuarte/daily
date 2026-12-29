@@ -90,8 +90,11 @@ async function deliver() {
 
 type Refused = NonNullable<SaveResult['refused']>;
 
+/** Nothing was saved in between that this tab doesn't show. Without a base, everything has to be loaded again. */
+const follows = (base: string | null) => base !== null && base === version;
+
 function accept({ base, version: next, refused = [] }: SaveResult): Refused {
-  if (base === version) version = next;
+  if (follows(base)) version = next;
   else behind = true;
   tell({ type: 'saved', base, version: next });
   return refused;
@@ -202,8 +205,7 @@ export async function showCopy(): Promise<boolean> {
   const db = saved && fromServer(saved.collections);
   if (!saved || !db || dbAtom.get()) return Boolean(dbAtom.get());
   openFor(saved.session);
-  // A copy that an earlier version of the app made can lack a kind of record that is new since. The
-  // server would only send what changes from here on, so then everything is loaded again.
+  // An earlier version of Daily leaves out what it doesn't know. Its copy will do until everything is loaded again.
   const complete = Object.keys(toCollections(db)).every((c) => c in saved.collections);
   version = complete ? saved.version : null;
   storageAtom.set(saved.storage);
@@ -362,7 +364,7 @@ function openChannel() {
     if (!db) return;
     if (message.type === 'changes') dbAtom.set(applyChanges(db, message.changes));
     else if (message.type === 'saved') {
-      if (message.base === version) version = message.version;
+      if (follows(message.base)) version = message.version;
       else behind = true;
       if (syncAtom.get().state !== 'saved') void sync();
     } else if (message.type === 'replaced') {
