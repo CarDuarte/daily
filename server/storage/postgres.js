@@ -635,10 +635,11 @@ function createStore(userId, { query, transaction, today }) {
       for (const statement of backupStatements('daily', `daily-${today()}`)) add(statement);
       if (sharing.length) add([EPOCH_IF_SHARING_CHANGED_SQL, [userId, JSON.stringify(sharing.map(toRow))]], 'sharing');
       if (del.length) add([DELETE_SQL, [userId, JSON.stringify(del.map(({ c, id }) => ({ s: spaceOf(c, id), c, id })))]]);
-      if (deletedProjects.length) add([DELETE_CONTENTS_SQL, [JSON.stringify(deletedProjects)]]);
       const firstPut = statements.length;
       for (const statement of putStatements(put)) add(statement);
       const afterPuts = statements.length;
+      // After the puts, so what was moved out of the project before it was deleted isn't in it any more.
+      if (deletedProjects.length) add([DELETE_CONTENTS_SQL, [JSON.stringify(deletedProjects)]]);
       for (const statement of listFiles(put)) add(statement);
       if (notify.length) add([NOTIFY_SQL, [userId, JSON.stringify(notify)]], 'notify');
       add([VERSIONS_SQL, [userId]], 'versions');

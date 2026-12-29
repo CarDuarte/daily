@@ -278,6 +278,15 @@ describe('Postgres storage, shared by several people', () => {
     expect(await titlesOf(ben)).toEqual(['known']);
   });
 
+  it('keeps a task that was moved out of a project before that was deleted, also when both arrive together', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('a'), project('b'), task('moved', 'a'), task('left there', 'a')));
+    await ben.apply(change(task('added meanwhile', 'a')));
+    // Ana did both without a connection, so the browser sends them as one.
+    const { refused } = await ana.apply({ put: [patch('tasks', { id: 'moved', projectId: 'b' })], del: [{ c: 'projects', id: 'a' }, { c: 'tasks', id: 'left there' }] });
+    expect([refused, await titlesOf(ana), await titlesOf(ben)]).toEqual([[], ['moved'], ['moved']]);
+  });
+
   it('delivers notifications once, only to accounts that may see the project', async () => {
     const { ana, ben, eva } = await team();
     await ana.apply(change(project('p', ['ana', 'ben'])));
