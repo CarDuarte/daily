@@ -5,7 +5,6 @@ import {
   automationsAtom,
   confirmAtom,
   openPartAtom,
-  openTaskAtom,
   projectDialogAtom,
   quickAddAtom,
   selectingAtom,
@@ -14,6 +13,7 @@ import {
   type ConfirmRequest,
   type Toast,
 } from '../state';
+import { showTask } from '../router';
 import type { Activity, Task } from '../types';
 
 export function errorMessage(err: unknown): string {
@@ -51,7 +51,7 @@ export function confirmDialog(request: Omit<ConfirmRequest, 'resolve'>): Promise
 /** `partId` is the subtask or update to show. A notification about an update has the same id. */
 export function openTask(id: string | null, partId: string | null = null) {
   openPartAtom.set(partId);
-  openTaskAtom.set(id);
+  showTask(id);
 }
 export const openQuickAdd = (defaults: Partial<Task> = {}) => quickAddAtom.set(defaults);
 export const openAutomations = (projectId: string | null) => automationsAtom.set(projectId ?? 'all');

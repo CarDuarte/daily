@@ -4,11 +4,11 @@ import { additions, describeAdded, describeAdding, describeLeftOut } from '../li
 import { formatTimestamp, todayKey } from '../lib/dates';
 import { updatesOn } from '../lib/updates';
 import { fromServer, toCollections } from '../lib/wire';
-import { accountsAtom, openTaskAtom, sessionAtom, syncAtom, toastsAtom } from '../state';
+import { accountsAtom, sessionAtom, syncAtom, toastsAtom } from '../state';
 import { api } from '../sync/api';
 import { replacedOnServer, sync, waitingCount } from '../sync/sync';
 import type { BackupInfo, DB, RawCollections } from '../types';
-import { confirmDialog, errorMessage, toast } from './feedback';
+import { confirmDialog, errorMessage, openTask, toast } from './feedback';
 import { commitQuietly, db, forgetHistory, now, toastUndo } from './store';
 
 export function download(name: string, content: string, type: string) {
@@ -92,7 +92,7 @@ async function replaceWith(request: () => Promise<unknown>, done: string): Promi
     await sync(); // Edits still on their way belong to the old data.
     if (waitingCount()) throw new Error('Some of your changes haven’t reached the server yet. Try again once they are saved.');
     await request();
-    openTaskAtom.set(null);
+    openTask(null);
     toastsAtom.set([]); // Their "Undo" was about the old data.
     forgetHistory();
     await replacedOnServer();

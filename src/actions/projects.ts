@@ -4,7 +4,7 @@ import { groupDefaults, nextOrder, projectDefaults } from '../lib/logic';
 import { navigate, parseRoute } from '../router';
 import { openTaskAtom, sessionAtom } from '../state';
 import type { Changes, DB, Group, Project, Timer } from '../types';
-import { confirmDialog } from './feedback';
+import { confirmDialog, openTask } from './feedback';
 import { commit, db, del, now, put, type Step, toastUndo } from './store';
 
 /** Clears links to deleted projects/tasks from logged time and the timer. Logged time is kept. */
@@ -91,7 +91,7 @@ export function deleteProject(id: string): Step | null {
   const d = db();
   const inProject = (x: { projectId: string | null }) => x.projectId === id;
   const tasks = d.tasks.filter(inProject);
-  if (tasks.some((t) => t.id === openTaskAtom.get())) openTaskAtom.set(null);
+  if (tasks.some((t) => t.id === openTaskAtom.get())) openTask(null);
   return commit(
     {
       put: unlinkPuts(d, id, new Set(tasks.map((t) => t.id))),

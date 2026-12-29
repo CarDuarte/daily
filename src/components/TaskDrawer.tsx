@@ -99,6 +99,13 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
     <aside
       className={`drawer${dropping ? ' dropping' : ''}`}
       {...target}
+      onClick={(e) => {
+        // A link to another page leaves the task behind by itself. One to the page it lies over doesn't.
+        const link = (e.target as Element).closest('a');
+        if (link?.getAttribute('href') !== window.location.hash) return;
+        e.preventDefault();
+        onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={`Task details: ${task.title}`}
@@ -107,7 +114,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
       <header className="drawer-head">
         <div className="crumbs">
           {project && (
-            <a className="crumb" href={hrefOf({ page: 'project', id: project.id })} onClick={onClose}>
+            <a className="crumb" href={hrefOf({ page: 'project', id: project.id })}>
               <span aria-hidden="true">{project.icon}</span>
               {project.name}
             </a>

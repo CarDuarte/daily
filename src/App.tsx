@@ -16,7 +16,7 @@ import { ReportPage } from './pages/Report';
 import { ReviewPage } from './pages/Review';
 import { SettingsPage } from './pages/Settings';
 import { TodayPage } from './pages/Today';
-import { type Route, useRoute } from './router';
+import { followHistory, type Route, useRoute } from './router';
 import { bootErrorAtom, dbAtom, sessionAtom, useAtom, useDb } from './state';
 import { handleLaunch } from './sync/launch';
 
@@ -123,6 +123,7 @@ function Shell() {
   useTitle(route);
   useShortcuts();
   useFileGuards();
+  useEffect(followHistory, []);
   useEffect(handleLaunch, []);
 
   useEffect(() => {

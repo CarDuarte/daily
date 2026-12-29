@@ -10,7 +10,7 @@ import { onlyCounts } from '../lib/automations';
 import { todayKey } from '../lib/dates';
 import { buildSeed } from '../lib/logic';
 import { applyChanges, applyStored, everything, fromServer, toCollections } from '../lib/wire';
-import { dbAtom, openTaskAtom, sessionAtom, storageAtom, syncAtom, uploadsAtom } from '../state';
+import { dbAtom, sessionAtom, storageAtom, syncAtom, uploadsAtom } from '../state';
 import type { Changes, DB, Notice, RawCollections, SaveResult, SessionInfo } from '../types';
 import { api, ApiError, byteLength, setUser } from './api';
 import * as copy from './cache';
@@ -329,7 +329,7 @@ export function signedOut() {
   void forgetCopy();
   userId = '';
   setUser(null);
-  openTaskAtom.set(null);
+  openTask(null);
   uploadsAtom.set([]);
   dbAtom.set(null);
   sessionAtom.set({ accounts: true, setup: null, configError: null, maxFileBytes: null, user: null });

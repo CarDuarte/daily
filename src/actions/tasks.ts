@@ -4,6 +4,7 @@ import { applyTaskRules, byOrder, defaultStatusId, firstOfKind, groupDefaults, i
 import { repeatFrom } from '../lib/repeat';
 import { subtaskStatus, withStatus } from '../lib/subtasks';
 import { openTaskAtom } from '../state';
+import { openTask } from './feedback';
 import { mayReach } from './files';
 import type { Changes, Settings, Subtask, Task } from '../types';
 import { createGroup, unlinkPuts } from './projects';
@@ -84,7 +85,7 @@ export function setTaskDone(id: string, done: boolean): Step | null {
 export function removeTasks(ids: Iterable<string>): Step | null {
   const tasks = new Set(ids);
   if (!tasks.size) return null;
-  if (tasks.has(openTaskAtom.get() ?? '')) openTaskAtom.set(null);
+  if (tasks.has(openTaskAtom.get() ?? '')) openTask(null);
   const label = tasks.size === 1 ? 'delete task' : `delete ${tasks.size} tasks`;
   return commit({ put: unlinkPuts(db(), null, tasks), del: [...tasks].map((id) => del('tasks', id)) }, label);
 }

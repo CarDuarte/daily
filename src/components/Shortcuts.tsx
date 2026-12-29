@@ -78,7 +78,6 @@ export function useShortcuts() {
       const route = Date.now() - leader < 1500 ? GO[key] : undefined;
       leader = key === 'g' ? Date.now() : 0;
       if (route) {
-        openTaskAtom.set(null);
         navigate(route);
       } else if (key === 'n') {
         quickAddHere();
