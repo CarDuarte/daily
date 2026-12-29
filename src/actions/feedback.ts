@@ -23,10 +23,12 @@ export function errorMessage(err: unknown): string {
 const MAX_TOASTS = 3;
 let toastSeq = 0;
 
-export function toast(message: string, kind: Toast['kind'] = 'info', action?: Toast['action']) {
+/** Shows a message for a few seconds. Returns its id, for taking it away earlier. */
+export function toast(message: string, kind: Toast['kind'] = 'info', action?: Toast['action']): number {
   const id = ++toastSeq;
   toastsAtom.set([...toastsAtom.get(), { id, message, kind, action }].slice(-MAX_TOASTS));
   setTimeout(() => dismissToast(id), action ? 9000 : kind === 'error' ? 6000 : 3200);
+  return id;
 }
 
 export function dismissToast(id: number) {

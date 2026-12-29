@@ -4,6 +4,7 @@ import type { DB, Settings, Task } from '../types';
 import { addDays, diffDays, formatMinutes, formatRelativeInline, fromKey, isoToKey, startOfWeek } from './dates';
 import { isDone, kindOf, priorityOf, priorityRank } from './logic';
 import { isMine } from './people';
+import { IDLE_DAYS, toReview } from './review';
 import { dueDatesOf } from './subtasks';
 
 export interface Suggestion {
@@ -49,13 +50,13 @@ export interface Attention {
   key: string;
   text: string;
   count: number;
-  /** Filter for My work that shows exactly these tasks. */
+  /** Where to see exactly these tasks. */
+  page: 'work' | 'review';
+  /** The filter for My work. */
   query: string;
 }
 
-export const IDLE_DAYS = 14;
-
-export function needsAttention(db: DB, today: string): Attention[] {
+export function needsAttention(db: DB, me: string, today: string): Attention[] {
   const { settings } = db;
   const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
   const open = db.tasks.filter((t) => !archived.has(t.projectId) && !isDone(settings, t));
@@ -81,22 +82,27 @@ export function needsAttention(db: DB, today: string): Attention[] {
   const unowned = settings.people.length
     ? open.filter((t) => t.priorityId && important.includes(t.priorityId) && (!t.ownerId || !knownOwner.has(t.ownerId))).length
     : 0;
-  return [
-    { key: 'overdue', count: overdue, text: lateText, query: query({ due: 'overdue' }) },
-    { key: 'stuck', count: blocked, text: many(blocked, 'is stuck', 'are stuck'), query: query({ status: stuck }) },
+  const review = toReview(db, me, today).length;
+  const all: Attention[] = [
+    { key: 'overdue', page: 'work', count: overdue, text: lateText, query: query({ due: 'overdue' }) },
+    { key: 'stuck', page: 'work', count: blocked, text: many(blocked, 'is stuck', 'are stuck'), query: query({ status: stuck }) },
     {
       key: 'forgotten',
+      page: 'work',
       count: forgotten,
       text: `${many(forgotten, 'was started, but nothing happened on it', 'were started, but nothing happened on them')} for ${IDLE_DAYS} days or more`,
       query: query({ status: started, idle: String(IDLE_DAYS) }),
     },
     {
       key: 'unowned',
+      page: 'work',
       count: unowned,
       text: many(unowned, 'with a high priority has no owner', 'with a high priority have no owner'),
       query: query({ priority: important, owner: 'none' }),
     },
-  ].filter((a) => a.count > 0);
+    { key: 'review', page: 'review', count: review, text: `${many(review, 'for you to review', 'for you to review')}: untouched for ${IDLE_DAYS} days or more`, query: '' },
+  ];
+  return all.filter((a) => a.count > 0);
 }
 
 /** Finished tasks per week, oldest first; the last one is the current week. */

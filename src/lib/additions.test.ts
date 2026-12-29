@@ -48,6 +48,7 @@ function atHome(): DB {
       task('c', 'home', 'g2', { statusId: 'done', ownerId: 'priya', progress: 100, completedAt: stamps.updatedAt, order: 1 }),
       task('i', 'seed-inbox', 'seed-inbox-tasks'),
     ],
+    kept: { b: '2026-11-01', 'seed-t1': '2026-11-01' },
     activities: [{ ...activityDefaults(), ...stamps, id: 'time', date: TODAY, title: 'Worked', projectId: 'home', taskId: 'a' }],
     routineChecks: { [TODAY]: ['seed-r1'] },
     dayNotes: { [TODAY]: 'Written at home', '2026-11-02': 'The day before' },
@@ -93,6 +94,7 @@ describe('adding a file', () => {
     expect(titled(after, 'i')).toMatchObject({ projectId: 'seed-inbox', groupId: 'seed-inbox-tasks' });
     expect(after.activities[0]).toMatchObject({ projectId: home.id, taskId: titled(after, 'a').id });
     expect(after.plans[titled(after, 'a').id]).toBe(TODAY);
+    expect(after.kept).toEqual({ [titled(after, 'b').id]: '2026-11-01' }); // Nothing about a task that was here.
     expect(after.routineChecks[TODAY]).toEqual(['seed-r2', 'seed-r1']);
     const query = new URLSearchParams(after.settings.views[0].query);
     expect([query.getAll('owner'), query.get('project'), query.get('sort')]).toEqual([[titled(after, 'b').ownerId, 'none'], home.id, 'title']);

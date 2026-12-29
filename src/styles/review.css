@@ -1,0 +1,181 @@
+/* ========================================================================== Review
+   One task on its project's line, and beside it what you can do with it. On phones and small tablets
+   the actions are a bar at the bottom instead (see responsive.css). */
+
+.review-page {
+  max-width: 1080px;
+}
+
+.review-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 268px;
+}
+
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 268px;
+  align-items: start;
+  gap: 16px;
+}
+
+/* The text starts at --inset, and the middle of the line is --line-x before it. */
+.review-task {
+  --inset: 66px;
+  --line-x: 33px;
+  position: relative;
+  padding: 22px 28px 28px var(--inset);
+  overflow: hidden;
+  animation: rise 0.2s var(--ease);
+}
+
+/* The line goes on to the next task. */
+.review-task::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--inset) - var(--line-x) - 2px);
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--stop);
+}
+
+/* At the last one it ends, so there it only comes down to the stop. */
+.review-task.last::before {
+  content: none;
+}
+
+.review-task.last .review-title::after {
+  content: '';
+  position: absolute;
+  left: calc(0px - var(--line-x) - 2px);
+  bottom: calc(100% - 15px);
+  width: 4px;
+  height: 100vh;
+  background: var(--stop);
+}
+
+.review-from {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 24px;
+  font-size: 13.5px;
+}
+
+.review-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--ink-3);
+}
+
+.review-title {
+  position: relative;
+  margin: 8px 0 14px;
+  font-size: 23px;
+  letter-spacing: -0.015em;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+/* You are here. */
+.review-title::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: calc(0px - var(--line-x) - 11px);
+  top: 4px;
+  width: 22px;
+  height: 22px;
+  border: 5px solid var(--stop);
+  border-radius: 50%;
+  background: var(--now);
+  box-shadow: 0 0 0 3px var(--surface);
+}
+
+.review-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13.5px;
+}
+
+.review-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--ink-2);
+}
+
+/* They are right below. */
+.review-task .badge-notes {
+  display: none;
+}
+
+.review-notes {
+  max-width: 72ch;
+  margin-top: 18px;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-notes.empty {
+  color: var(--ink-3);
+}
+
+.review-task .note-link {
+  margin-top: 10px;
+}
+
+.review-actions {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+}
+
+.review-action {
+  min-height: 42px;
+  font-weight: 600;
+}
+
+.review-action .short {
+  display: none;
+}
+
+.review-action .kbd {
+  margin-left: auto;
+}
+
+.review-action.primary,
+.review-action.primary svg,
+.review-action.primary:hover svg,
+.review-action.primary .kbd {
+  color: #ffffff;
+}
+
+.review-action.primary {
+  background: var(--accent-btn);
+}
+
+.review-action.primary:hover:not(:disabled),
+.review-action.primary:focus-visible {
+  background: var(--accent-btn-hover);
+}
+
+.review-action.primary .kbd {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.review-day {
+  display: flex;
+  gap: 6px;
+}

@@ -202,7 +202,10 @@ export async function showCopy(): Promise<boolean> {
   const db = saved && fromServer(saved.collections);
   if (!saved || !db || dbAtom.get()) return Boolean(dbAtom.get());
   openFor(saved.session);
-  version = saved.version;
+  // A copy that an earlier version of the app made can lack a kind of record that is new since. The
+  // server would only send what changes from here on, so then everything is loaded again.
+  const complete = Object.keys(toCollections(db)).every((c) => c in saved.collections);
+  version = complete ? saved.version : null;
   storageAtom.set(saved.storage);
   dbAtom.set(withWaiting(db));
   return true;

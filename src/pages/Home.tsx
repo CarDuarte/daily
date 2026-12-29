@@ -70,7 +70,7 @@ export function HomePage() {
 
   // The time log only takes up room here for people who use it.
   const logsTime = db.activities.some((a) => a.date >= addDays(today, -60));
-  const attention = needsAttention(db, today);
+  const attention = needsAttention(db, me.id, today);
   const weeks = finishedPerWeek(db, today);
   const weekColumns = weeks.map(({ start, count }, i) => ({
     key: start,
@@ -154,7 +154,7 @@ export function HomePage() {
           note={
             overdue.length ? (
               <a href="#/work?due=overdue" className="tone-overdue">
-                <TriangleAlert size={13} aria-hidden="true" /> Review in My work
+                <TriangleAlert size={13} aria-hidden="true" /> Show in My work
               </a>
             ) : (
               'Nothing overdue'
@@ -282,7 +282,7 @@ export function HomePage() {
             <ul className="attention">
               {attention.map((a) => (
                 <li key={a.key}>
-                  <a href={hrefOf({ page: 'work' }, a.query)}>
+                  <a href={hrefOf({ page: a.page }, a.query)}>
                     <TriangleAlert size={15} aria-hidden="true" />
                     <span className="grow">{a.text}</span>
                     <ArrowRight size={15} aria-hidden="true" />

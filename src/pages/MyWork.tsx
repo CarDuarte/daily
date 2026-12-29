@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { ChevronDown, ChevronRight, ListTodo } from 'lucide-react';
+import { ChevronDown, ChevronRight, History, ListTodo } from 'lucide-react';
 import { FilterBar, NoMatches } from '../components/FilterBar';
 import { BulkBar, Selectable, SelectAll, SelectToggle } from '../components/Selection';
 import { DateCell, OwnerCell, PriorityCell, ProgressCell, ProjectChip, StatusCell, TaskTitleCell } from '../components/TaskCells';
@@ -9,8 +9,9 @@ import { addDays, startOfWeek, todayKey } from '../lib/dates';
 import { isFiltering, matcher, readFilter, setParam, writeFilter } from '../lib/filter';
 import { byOrder, isDone, priorityRank, statusOf } from '../lib/logic';
 import { personOf } from '../lib/people';
+import { IDLE_DAYS, toReview } from '../lib/review';
 import { tagsByUse, underTags } from '../lib/tags';
-import { useQuery } from '../router';
+import { hrefOf, useQuery } from '../router';
 import { useDb, useMe } from '../state';
 import type { DB, Task } from '../types';
 
@@ -33,7 +34,8 @@ interface Section {
 
 export function MyWorkPage() {
   const db = useDb();
-  const me = personOf(db.settings, useMe().id);
+  const account = useMe();
+  const me = personOf(db.settings, account.id);
   const [query, setQuery] = useQuery();
   const [usualGrouping, setUsualGrouping] = useLocalState<GroupBy>('daily.work.groupBy', 'due');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -55,6 +57,7 @@ export function MyWorkPage() {
   const sections = useMemo(() => buildSections(db, shown, groupBy, tags), [db, shown, groupBy, tags]);
 
   const rows = sections.filter((s) => !collapsed.has(s.key)).flatMap((s) => s.tasks.map((t) => ({ id: t.id, section: s.key })));
+  const review = useMemo(() => toReview(db, account.id, todayKey()).length, [db, account.id]);
   const onlyMine = me !== null && filter.picked.owner.length === 1 && filter.picked.owner[0] === me.id;
   const toggle = (key: string) =>
     setCollapsed((current) => {
@@ -74,17 +77,24 @@ export function MyWorkPage() {
             {groupBy === 'tag' && ' One with several tags is under each of them.'}
           </p>
         </div>
-        {me && (
-          <Segmented
-            value={onlyMine ? 'mine' : 'all'}
-            onChange={(v) => setQuery(writeFilter(query, { ...filter, picked: { ...filter.picked, owner: v === 'mine' ? [me.id] : [] } }))}
-            label="Whose tasks"
-            options={[
-              { value: 'all', label: 'Everyone’s' },
-              { value: 'mine', label: 'Mine' },
-            ]}
-          />
-        )}
+        <div className="page-actions">
+          {me && (
+            <Segmented
+              value={onlyMine ? 'mine' : 'all'}
+              onChange={(v) => setQuery(writeFilter(query, { ...filter, picked: { ...filter.picked, owner: v === 'mine' ? [me.id] : [] } }))}
+              label="Whose tasks"
+              options={[
+                { value: 'all', label: 'Everyone’s' },
+                { value: 'mine', label: 'Mine' },
+              ]}
+            />
+          )}
+          {review > 0 && (
+            <a className="btn" href={hrefOf({ page: 'review' })} title={`Go through open tasks untouched for ${IDLE_DAYS} days or more, one at a time`}>
+              <History size={15} aria-hidden="true" /> Review <span className="count">{review}</span>
+            </a>
+          )}
+        </div>
       </header>
       <div className="toolbar">
         <FilterBar tasks={visible} facets={['status', 'priority', 'owner', 'tag', 'project']} extra={params.has('group') ? '' : `group=${groupBy}`} />

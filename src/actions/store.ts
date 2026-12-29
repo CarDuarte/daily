@@ -12,7 +12,7 @@ import { combine, recordOf, sameValue, toStore } from '../lib/wire';
 import { accountsAtom, atom, dbAtom, sessionAtom, syncAtom } from '../state';
 import { lastRefresh, save } from '../sync/sync';
 import type { Changes, DB, RawRecord, WireCollection, WireRecord } from '../types';
-import { toast } from './feedback';
+import { dismissToast, toast } from './feedback';
 
 const MAX_STEPS = 100;
 /** Edits of the same text closer together than this are undone in one go. */
@@ -25,6 +25,8 @@ export interface Step {
   redo: Changes;
   merge?: string;
   at: number;
+  /** The message that offers to undo it, which goes away when that happens some other way. */
+  message?: number;
 }
 
 const past: Step[] = [];
@@ -151,6 +153,7 @@ export function undoStep(step: Step) {
   if (i < 0) return;
   past.splice(i, 1);
   future.push(step);
+  if (step.message) dismissToast(step.message);
   showHistory();
   apply(step.redo, step.undo, `Undone: ${step.label}.`);
 }
@@ -170,8 +173,10 @@ export function forgetHistory() {
 }
 
 /** Says what happened, with a button to take it back. */
-export function toastUndo(message: string, step: Step | null) {
-  toast(message, 'info', step ? { label: 'Undo', run: () => undoStep(step) } : undefined);
+export function toastUndo(message: string, step: Step | null): number {
+  const id = toast(message, 'info', step ? { label: 'Undo', run: () => undoStep(step) } : undefined);
+  if (step) step.message = id;
+  return id;
 }
 
 // ---------- starting out, and a new day

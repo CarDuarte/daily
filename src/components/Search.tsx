@@ -1,7 +1,7 @@
 // The search field in the top bar. It finds tasks, projects and things to do.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CircleCheck, CircleDashed, CornerDownLeft, FolderPlus, Keyboard, ListTodo, Moon, Plus, Redo2, Search, Settings, Sun, Undo2, Zap } from 'lucide-react';
+import { CircleCheck, CircleDashed, CornerDownLeft, FolderPlus, History, Keyboard, ListTodo, Moon, Plus, Redo2, Search, Settings, Sun, Undo2, Zap } from 'lucide-react';
 import { exportData, historyAtom, openAutomations, openNewProject, openQuickAdd, openTask, redo, undo } from '../actions';
 import { plain, wordsOf } from '../lib/filter';
 import { isDone } from '../lib/logic';
@@ -34,6 +34,7 @@ function useCommands(): Item[] {
       ...(history.redo ? [command('redo', `Redo ${history.redo}`, <Redo2 {...icon} />, redo, 'Ctrl Shift Z')] : []),
       command('today', 'Plan today', <Sun {...icon} />, () => navigate({ page: 'today', date: null }), 'G T'),
       command('work', 'Go to My work', <ListTodo {...icon} />, () => navigate({ page: 'work' }), 'G W'),
+      command('review', 'Review tasks left untouched', <History {...icon} />, () => navigate({ page: 'review' }), 'G V'),
       command('report', 'Write a report', <CircleCheck {...icon} />, () => navigate({ page: 'report' }), 'G R'),
       command('automations', 'Automations', <Zap {...icon} />, () => openAutomations(null)),
       command('settings', 'Settings', <Settings {...icon} />, () => navigate({ page: 'settings' }), 'G S'),
@@ -64,7 +65,7 @@ export function GlobalSearch() {
 
   const words = wordsOf(query);
   const { items, total } = useMemo<{ items: Item[]; total: number }>(() => {
-    if (!words.length) return { items: commands.slice(0, 7), total: 0 };
+    if (!words.length) return { items: commands.slice(0, 8), total: 0 };
     const found = search(db, query, MAX_TASKS);
     const projects = new Map(db.projects.map((p) => [p.id, p]));
     return {

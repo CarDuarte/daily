@@ -243,6 +243,8 @@ export interface DB {
   dayNotes: Record<string, string>;
   /** Task id -> the day it is planned for; null once taken off a plan. Task.plannedFor mirrors it. */
   plans: Record<ID, string | null>;
+  /** Task id -> the day you last kept it as it is, in a review (see lib/review.ts). */
+  kept: Record<ID, string>;
 }
 
 export interface EntityMap {
@@ -258,7 +260,7 @@ export interface EntityMap {
 export type EntityCollection = keyof EntityMap;
 
 /** How data travels to the server: every collection is a list of records with an id. */
-export type WireCollection = EntityCollection | 'meta' | 'routineChecks' | 'dayNotes' | 'plans';
+export type WireCollection = EntityCollection | 'meta' | 'routineChecks' | 'dayNotes' | 'plans' | 'kept';
 export type WireRecord = { id: string };
 export type RawRecord = { id: string } & Record<string, unknown>;
 export type RawCollections = Partial<Record<WireCollection, RawRecord[]>>;

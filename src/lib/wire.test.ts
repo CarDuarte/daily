@@ -25,6 +25,7 @@ describe('wire format', () => {
       dayNotes: { '2026-11-03': 'A good day' },
       timer: { title: 'Writing', projectId: 'seed-tour', taskId: null, startedAt: '2026-11-03T09:00:00.000Z' },
       inbox: [{ id: 'n1', kind: 'assigned', text: 'Hello', at: '2026-11-03T09:00:00.000Z', taskId: null, projectId: null, from: 'x', read: false }],
+      kept: { 'seed-t1': '2026-10-20' },
     };
     expect(load(db)).toEqual(db);
   });
@@ -109,6 +110,11 @@ describe('wire format', () => {
     expect(next.dayNotes['2026-11-03']).toBe('hi');
     expect(seed.tasks[0].title).not.toBe('Renamed');
   });
+
+  it('leaves out a kind of record it doesn’t know, which a newer version on another device may store', () => {
+    const unknown = { put: [{ c: 'later', d: { id: seed.tasks[0].id, date: '2026-11-05' } }], del: [{ c: 'later', id: 'x' }] } as unknown as Changes;
+    expect(applyChanges(seed, unknown)).toMatchObject({ tasks: seed.tasks, plans: seed.plans, kept: {} });
+  });
 });
 
 describe('personal fields on shared records', () => {
@@ -128,6 +134,17 @@ describe('personal fields on shared records', () => {
     const { plannedFor: _, ...fromServerRecord } = { ...task, title: 'Edited by someone else' };
     const next = applyChanges(mine, { put: [{ c: 'tasks', d: fromServerRecord }], del: [] });
     expect(next.tasks[0]).toMatchObject({ title: 'Edited by someone else', plannedFor: '2026-11-05' });
+  });
+
+  it('have a companion in what you kept in a review, which never touches the task', () => {
+    const keep: Changes = { put: [{ c: 'kept', d: { id: task.id, keptOn: '2026-11-03' } as WireRecord }], del: [] };
+    const changes = toStore(seed, keep);
+    expect(changes).toEqual(keep);
+    const kept = applyChanges(seed, changes);
+    expect(kept.tasks).toBe(seed.tasks);
+    expect([kept.kept, load(kept).kept]).toEqual([{ [task.id]: '2026-11-03' }, { [task.id]: '2026-11-03' }]);
+    expect(applyChanges(kept, { put: [], del: [{ c: 'kept', id: task.id }] }).kept).toEqual({});
+    expect(toStore(kept, keep).put).toEqual([]);
   });
 
   it('cover starred projects and folded groups', () => {

@@ -3,12 +3,13 @@ import { openQuickAdd, redo, undo } from '../actions';
 import { todayKey } from '../lib/dates';
 import { navigate, parseRoute, type Route } from '../router';
 import { activityDialogAtom, automationsAtom, confirmAtom, openTaskAtom, projectDialogAtom, quickAddAtom, shortcutsAtom, useAtom } from '../state';
-import { Modal } from './ui';
+import { Modal, useLatest } from './ui';
 
 const GO: Record<string, Route> = {
   h: { page: 'home' },
   t: { page: 'today', date: null },
   w: { page: 'work' },
+  v: { page: 'review' },
   p: { page: 'projects' },
   r: { page: 'report' },
   s: { page: 'settings' },
@@ -21,6 +22,7 @@ const LIST: [string, string[]][] = [
   ['Redo', ['Ctrl Shift Z']],
   ['Go to Home, Today, My work', ['G H', 'G T', 'G W']],
   ['Go to Projects, Report, Settings', ['G P', 'G R', 'G S']],
+  ['Review tasks left untouched, one by one', ['G V']],
   ['Select several tasks at once', ['Shift click']],
   ['Close what is open, clear the selection', ['Esc']],
   ['Show these shortcuts', ['?']],
@@ -39,6 +41,22 @@ export function quickAddHere() {
 }
 
 const focusSearch = () => window.dispatchEvent(new Event('daily:search'));
+
+let pageKeys: ((key: string) => boolean) | null = null;
+
+/** What other keys do while a page is shown. The handler returns whether the key means something there. */
+export function usePageKeys(handler: (key: string) => boolean) {
+  const latest = useLatest(handler);
+  useEffect(() => {
+    pageKeys = (key) => latest.current(key);
+    return () => {
+      pageKeys = null;
+    };
+  }, [latest]);
+}
+
+/** Something lies over the page, so its keys wait. */
+const isCovered = () => openTaskAtom.get() !== null || document.querySelector('.popover') !== null;
 
 export function useShortcuts() {
   useEffect(() => {
@@ -66,7 +84,7 @@ export function useShortcuts() {
         quickAddHere();
       } else if (key === '/') focusSearch();
       else if (e.key === '?') shortcutsAtom.set(true);
-      else return;
+      else if (isCovered() || !pageKeys?.(key)) return;
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);

@@ -4,6 +4,7 @@ import { matcher, readFilter } from './filter';
 import { finishedPerWeek, linksIn, needsAttention, suggestForToday } from './insights';
 import { buildSeed, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
 import { buildReport, rangeOf, toHtml, toMarkdown } from './report';
+import { toReview } from './review';
 
 const TODAY = '2026-11-03'; // a Tuesday
 const seed = buildSeed(TODAY);
@@ -60,18 +61,28 @@ describe('what needs attention', () => {
       { dueDate: '2026-11-01' }, { statusId: 'stuck' }, { statusId: 'working', updatedAt: at('2026-10-01') }, { statusId: 'working' },
       { priorityId: 'high' }, { priorityId: 'high', ownerId: 'ana' }, { priorityId: 'critical', ownerId: 'someone deleted' }, { priorityId: 'high', statusId: 'done' },
     ]);
-    const found = needsAttention(db, TODAY);
-    expect(found.map((a) => [a.key, a.count])).toEqual([['overdue', 1], ['stuck', 1], ['forgotten', 1], ['unowned', 2]]);
+    const found = needsAttention(db, 'me', TODAY);
+    expect(found.map((a) => [a.key, a.count])).toEqual([['overdue', 1], ['stuck', 1], ['forgotten', 1], ['unowned', 2], ['review', 1]]);
     const open = db.tasks.filter((t) => t.statusId !== 'done');
-    for (const { query, count } of found) expect(open.filter(matcher(readFilter(query), db.settings, TODAY))).toHaveLength(count);
-    expect(needsAttention(setup([{}]), TODAY)).toEqual([]);
+    for (const { page, query, count } of found) {
+      expect(page === 'review' ? toReview(db, 'me', TODAY) : open.filter(matcher(readFilter(query), db.settings, TODAY))).toHaveLength(count);
+    }
+    expect(needsAttention(setup([{}]), 'me', TODAY)).toEqual([]);
+  });
+
+  it('counts what is up for review for you, not for others', () => {
+    const old = { updatedAt: at('2026-10-01') };
+    const review = (tasks: Partial<Task>[]) => needsAttention(setup(tasks), 'me', TODAY).find((a) => a.key === 'review')?.text;
+    expect(review([old, { ...old, ownerId: 'ana' }, { ...old, ownerId: 'ben' }])).toBe('2 tasks for you to review: untouched for 14 days or more');
+    expect(review([old])).toBe('1 task for you to review: untouched for 14 days or more');
+    expect(review([{ ...old, ownerId: 'ben' }])).toBeUndefined();
   });
 
   it('says when it is a subtask that is overdue', () => {
     const late = { subtasks: [{ ...subtaskDefaults(), id: 's', title: 'S', dueDate: '2026-11-01' }] };
     const overdue = (...tasks: Partial<Task>[]) => {
       const db = setup(tasks);
-      const [first] = needsAttention(db, TODAY);
+      const [first] = needsAttention(db, 'me', TODAY);
       expect(db.tasks.filter(matcher(readFilter(first.query), db.settings, TODAY))).toHaveLength(first.count);
       return first.text;
     };
@@ -79,7 +90,7 @@ describe('what needs attention', () => {
     expect(overdue(late, late)).toBe('2 tasks have overdue subtasks');
     expect(overdue({ dueDate: '2026-11-01' }, late)).toBe('2 tasks are overdue or have an overdue subtask');
     expect(overdue({ ...late, dueDate: '2026-11-02' })).toBe('1 task is overdue');
-    expect(needsAttention(setup([{ ...late, projectId: 'old' }]), TODAY)).toEqual([]);
+    expect(needsAttention(setup([{ ...late, projectId: 'old' }]), 'me', TODAY)).toEqual([]);
   });
 
   it('counts finished tasks per week', () => {

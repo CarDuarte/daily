@@ -355,5 +355,6 @@ export function buildSeed(today: string, user?: User | null): DB {
     routineChecks: {},
     dayNotes: {},
     plans: { 'seed-t5': today },
+    kept: {},
   };
 }

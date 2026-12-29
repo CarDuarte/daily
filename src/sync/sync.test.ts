@@ -5,7 +5,7 @@ import { automationDefaults, buildSeed } from '../lib/logic';
 import { applyChanges, everything, fromServer, recordOf, toCollections, toStore } from '../lib/wire';
 import type { Changes, DB, RawCollections, SessionInfo, Task, WireRecord } from '../types';
 
-vi.mock('./cache', () => ({ load: async () => null, save: async () => undefined, clear: async () => undefined }));
+vi.mock('./cache', () => ({ load: vi.fn(async () => null), save: async () => undefined, clear: async () => undefined }));
 
 /** localStorage as far as the outbox uses it: its entries are ordinary keys of the object. */
 function fakeStorage() {
@@ -158,6 +158,30 @@ describe('other people and devices', () => {
     expect(titleOf(screen(), 'seed-t2')).toBe('Changed elsewhere');
     await modules.sync.sync();
     expect(titleOf(server.db)).toBe('Typed while loading');
+  });
+});
+
+describe('the copy in this browser', () => {
+  /** Closes the page and opens it again, with this copy. Returns the version that is asked for then. */
+  async function reopen(collections: Partial<RawCollections>) {
+    const cache = await import('./cache');
+    vi.mocked(cache.load).mockResolvedValueOnce({ version: String(server.version), collections, storage: null, session });
+    modules.state.dbAtom.set(null);
+    expect(await modules.sync.showCopy()).toBe(true);
+    vi.mocked(modules.api.api.state).mockClear();
+    await modules.sync.sync('refresh');
+    return vi.mocked(modules.api.api.state).mock.lastCall![0];
+  }
+
+  it('is brought up to date with only what changed since', async () => {
+    expect(await reopen(toCollections(server.db) as RawCollections)).toBe(String(server.version));
+  });
+
+  it('is loaded again when a version of the app made it that didn’t know every kind of record yet', async () => {
+    server.db = { ...server.db, kept: { 'seed-t1': '2026-11-03' } };
+    const { kept: _, ...before } = toCollections(server.db) as RawCollections;
+    expect(await reopen(before)).toBeNull();
+    expect(screen().kept).toEqual({ 'seed-t1': '2026-11-03' });
   });
 });
 
