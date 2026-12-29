@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DB, Task } from '../types';
+import type { DB, Task, Update } from '../types';
 import { matcher, readFilter } from './filter';
 import { finishedPerWeek, linksIn, needsAttention, suggestForToday } from './insights';
 import { buildSeed, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
@@ -63,7 +63,7 @@ describe('what needs attention', () => {
     const found = needsAttention(db, TODAY);
     expect(found.map((a) => [a.key, a.count])).toEqual([['overdue', 1], ['stuck', 1], ['forgotten', 1], ['unowned', 2]]);
     const open = db.tasks.filter((t) => t.statusId !== 'done');
-    for (const { query, count } of found) expect(open.filter(matcher(readFilter(query), db.settings, TODAY))).toHaveLength(count);
+    for (const { query, count } of found) expect(open.filter(matcher(readFilter(query), db, TODAY))).toHaveLength(count);
     expect(needsAttention(setup([{}]), TODAY)).toEqual([]);
   });
 
@@ -72,7 +72,7 @@ describe('what needs attention', () => {
     const overdue = (...tasks: Partial<Task>[]) => {
       const db = setup(tasks);
       const [first] = needsAttention(db, TODAY);
-      expect(db.tasks.filter(matcher(readFilter(first.query), db.settings, TODAY))).toHaveLength(first.count);
+      expect(db.tasks.filter(matcher(readFilter(first.query), db, TODAY))).toHaveLength(first.count);
       return first.text;
     };
     expect(overdue(late)).toBe('1 task has an overdue subtask');
@@ -147,6 +147,51 @@ describe('reports', () => {
     const lastWeek = buildReport(db, { range: rangeOf('week', 1, TODAY, 1), by: 'project', today: TODAY });
     expect(lastWeek.sections.map((s) => [s.key, s.count])).toEqual([['done', 1]]);
     expect(buildReport(db, { range: week, by: 'project', today: TODAY, ownerId: 'ben' }).sections[0].count).toBe(0);
+  });
+
+  it('list the updates of their period under the tasks, once each and in the order they were written', () => {
+    const update = (taskId: string, day: string, text: string, by: string | null = null): Update => ({ id: `${taskId} ${day}`, taskId, projectId: taskId === 't2' ? 'net' : 'web', by, text, createdAt: at(day), updatedAt: at(day) });
+    const written: DB = {
+      ...db,
+      updates: [
+        update('t0', '2026-11-02', 'It *works*\nnow', 'other'), update('t2', '2026-11-03', 'Second', 'me'), update('t2', '2026-11-02', 'First', 'gone'),
+        update('t2', '2026-10-28', 'Last week'), update('t3', '2026-11-03', 'Asked for <more> time', 'eva'), update('t4', '2026-10-01', 'Long ago'),
+      ],
+    };
+    const accounts = [{ id: 'eva', name: 'Eva' }];
+    const report = buildReport(written, { range: week, by: 'project', today: TODAY, accounts });
+    expect(report.sections.map((s) => [s.key, s.count])).toEqual([['done', 1], ['active', 1], ['updated', 1], ['next', 1], ['time', 1]]);
+    expect(toMarkdown(report)).toContain(`- Fixed \\*it\\* (Ana)
+  - Ben, Nov 2: It \\*works\\* now
+
+## In progress (1)
+
+**NET**
+
+- Going on (Working on it, 40%)
+  - Nov 2: First
+  - Ana, Nov 3: Second
+
+## Also worked on (1)
+
+**WEB**
+
+- Late
+  - Eva, Nov 3: Asked for <more> time
+
+## Due next (1)
+
+**WEB**
+
+- Late (overdue since Nov 1)
+`);
+    expect(toHtml(report)).toContain('Ben, Nov 2:</span> It *works*<br>now</li>');
+    expect(toHtml(report)).toContain('<li>Late<ul><li><span style="color:#666">Eva, Nov 3:</span> Asked for &lt;more&gt; time</li></ul></li>');
+    // How things stood back then isn't known, but what was written is.
+    const lastWeek = buildReport(written, { range: rangeOf('week', 1, TODAY, 1), by: 'owner', today: TODAY });
+    expect(lastWeek.sections.map((s) => [s.key, ...s.groups.flatMap((g) => g.items.map((i) => [i.title, i.updates?.map((u) => u.text)]))])).toEqual([['done', ['Last week', undefined]], ['updated', ['Going on', ['Last week']]]]);
+    // Only this person's tasks, whoever wrote on them.
+    expect(buildReport(written, { range: week, by: 'project', today: TODAY, ownerId: 'ana' }).sections.flatMap((s) => s.groups.flatMap((g) => g.items.flatMap((i) => i.updates ?? []))).map((u) => u.detail)).toEqual(['Ben, Nov 2']);
   });
 
   it('escape text for pasting as HTML', () => {

@@ -12,6 +12,9 @@ the day. Use it alone on your computer, or online with an account for each perso
 - **Subtasks** have their own status and due date. Ticking one sets it to "Done", and finishing them
   moves the task's progress along. Dated ones also show on Today, on Home and in the daily reminder,
   and on a board the subtask count turns red when one is overdue.
+- **Updates**: write down what happens on a task as the work goes on. They stand below its notes with
+  who wrote them and when, newest first. The task's owner hears about what others write, and `@name`
+  notifies someone else.
 - **Find and change many tasks at once**: filter by status, priority, owner, tag or due date, sort
   by any column, tick tasks (Shift+click for a range) and change them together. A filter can be
   saved as a **view** in the sidebar.
@@ -20,16 +23,16 @@ the day. Use it alone on your computer, or online with an account for each perso
 - **Automations**: "when this happens, do that" rules per project or for all of them. For example,
   move finished tasks to another group, notify the owner when a task gets stuck, or create a task
   every Monday. See [below](#automations).
-- **Notifications** about tasks others give you, changes to yours, what is due, and automations;
-  on request also from the browser while Daily is closed.
+- **Notifications** about tasks others give you, changes to yours, updates on yours or that mention
+  you, what is due, and automations; on request also from the browser while Daily is closed.
 - **Repeating tasks**: finishing one creates the next, with its new due date. The dates of its
   subtasks move along.
 - **Today**: plan the day, with what is overdue, what was left from earlier days, and suggestions;
   log time with the form or the timer, check off routines, and keep notes for the day.
 - **Report**: what was done in a week or month, what is in progress and what is due, by project or
-  by person, ready to paste into an email.
+  by person, with the updates from that time under their tasks, ready to paste into an email.
 - **Undo** (`Ctrl+Z`) for every change, including what an automation did because of it.
-- **Search and commands** with `Ctrl+K`, also in notes. `?` lists the keyboard shortcuts.
+- **Search and commands** with `Ctrl+K`, also in notes and updates. `?` lists the keyboard shortcuts.
 - **Works offline**: changes are kept in the browser until the server has them. On a phone, add
   Daily to the home screen to use it like an app.
 
@@ -99,6 +102,10 @@ pull requests from this repository get a preview.
   screen. Someone who sees a project can change everything in it.
 - **Everyone has their own Inbox** for quick tasks. New tasks go there unless you choose another
   project, and never to a shared one by themselves.
+- **Updates** are for whoever sees the task, and go along when it moves to another project. You can
+  edit your own; like anything in a project, everyone who sees one can delete it. `@name` only
+  reaches people who see the project, and Daily says so while you write. The notification quotes
+  the beginning of the update.
 - **Personal** to each account: the time log and timer, routines, daily notes, the day's plan,
   starred projects, saved views and notifications.
 - **Admins** can also invite and remove people, import data and restore backups. An import only
@@ -165,7 +172,8 @@ made it can see. Neither backups nor exports contain files on tasks.
 Export saves everything you can see as a file, and Import adds such a file to what is there. Records
 that are there already stay as they are, so adding a file twice does no harm, and one undo takes it
 all back. Statuses, priorities and people go by name; missing ones are added to the lists that
-everyone shares, which the question before the import mentions. Automations for every project are left
+everyone shares, which the question before the import mentions. Who wrote an update goes by name as
+well; someone who has no account here is named in its text. Automations for every project are left
 out when Daily has accounts, because they would work on other people's projects too.
 
 If you ever take the whole database back to an earlier moment in Neon, run this there afterwards, so

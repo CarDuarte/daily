@@ -4,7 +4,7 @@ import {
   activityDialogAtom,
   automationsAtom,
   confirmAtom,
-  openSubtaskAtom,
+  openPartAtom,
   openTaskAtom,
   projectDialogAtom,
   quickAddAtom,
@@ -46,8 +46,9 @@ export function confirmDialog(request: Omit<ConfirmRequest, 'resolve'>): Promise
   });
 }
 
-export function openTask(id: string | null, subtaskId: string | null = null) {
-  openSubtaskAtom.set(subtaskId);
+/** `partId` is the subtask or update to show. A notification about an update has the same id. */
+export function openTask(id: string | null, partId: string | null = null) {
+  openPartAtom.set(partId);
   openTaskAtom.set(id);
 }
 export const openQuickAdd = (defaults: Partial<Task> = {}) => quickAddAtom.set(defaults);

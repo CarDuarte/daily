@@ -55,7 +55,7 @@ function optionsOf(facet: Facet, db: DB, tasks: Task[]): Option[] {
 
 function dueOptions(db: DB, tasks: Task[]): Option[] {
   return Object.entries(DUE_NAMES).map(([value, label]) => {
-    const fits = matcher({ ...readFilter(''), due: value as Due }, db.settings);
+    const fits = matcher({ ...readFilter(''), due: value as Due }, db);
     return { value, label, count: tasks.filter(fits).length };
   });
 }

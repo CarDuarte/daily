@@ -106,7 +106,7 @@ export function BoardPage({ projectId }: { projectId: string }) {
     .filter((t) => t.projectId === project.id)
     .map((t) => (known.has(t.groupId) || !groups.length ? t : { ...t, groupId: groups[0].id }));
   const sort = readSort(query);
-  const fits = matcher(filter, settings);
+  const fits = matcher(filter, db);
   // Asking for a finished status shows finished tasks, whatever the switch says.
   const showDone = !hideDone || filter.picked.status.length > 0;
   const tasks = allTasks.filter((t) => (showDone || !isDone(settings, t)) && fits(t)).sort(byOrder);

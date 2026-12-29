@@ -160,7 +160,7 @@ function Views({ route }: { route: Route }) {
     const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
     return new Map(
       views.map((view) => {
-        const fits = matcher(readFilter(view.query), db.settings);
+        const fits = matcher(readFilter(view.query), db);
         const withDone = new URLSearchParams(view.query).has('done');
         return [view.id, db.tasks.filter((t) => !archived.has(t.projectId) && (withDone || !isDone(db.settings, t)) && fits(t)).length];
       }),

@@ -7,7 +7,7 @@ import { fillOf, toneOf } from '../lib/colors';
 import { formatRelative } from '../lib/dates';
 import { isDone } from '../lib/logic';
 import { subtaskStatus } from '../lib/subtasks';
-import { openSubtaskAtom, useDb } from '../state';
+import { openPartAtom, useAtom, useDb } from '../state';
 import type { Subtask, Task } from '../types';
 import { dueTone, ProjectChip } from './TaskCells';
 import { CheckCircle, DateButton, InlineText, LabelPicker, Pill, ToneDot, useAnchor } from './ui';
@@ -34,22 +34,26 @@ export function SubtasksSection({ task }: { task: Task }) {
   );
 }
 
+/** Opened from a list or a notification about this part: brings it into view, below whatever else the task has. */
+export function useWanted<T extends HTMLElement>(id: string) {
+  const ref = useRef<T>(null);
+  const wanted = useAtom(openPartAtom) === id;
+  useEffect(() => {
+    const body = ref.current?.closest('.drawer-body');
+    if (wanted && body) body.scrollTop += ref.current!.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2;
+  }, [wanted]);
+  return { ref, wanted };
+}
+
 function SubtaskRow({ task, subtask }: { task: Task; subtask: Subtask }) {
   const { settings } = useDb();
   const { anchor, toggle, close } = useAnchor();
   const { id, title, done } = subtask;
   const status = subtaskStatus(settings, subtask);
-  const row = useRef<HTMLDivElement>(null);
-  const [wanted] = useState(() => openSubtaskAtom.get() === id);
-
-  // Opened from a list that shows this subtask: bring it into view, below whatever else the task has.
-  useEffect(() => {
-    const body = row.current?.closest('.drawer-body');
-    if (wanted && body) body.scrollTop += row.current!.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2;
-  }, [wanted]);
+  const { ref, wanted } = useWanted<HTMLDivElement>(id);
 
   return (
-    <div ref={row} className={`subtask${done ? ' is-done' : ''}${wanted ? ' wanted' : ''}`}>
+    <div ref={ref} className={`subtask${done ? ' is-done' : ''}${wanted ? ' wanted' : ''}`}>
       <CheckCircle size="sm" checked={done} onChange={(v) => setSubtaskDone(task.id, id, v)} label={done ? `Uncheck ${title}` : `Check ${title}`} />
       <InlineText value={title} onSave={(text) => updateSubtask(task.id, id, { title: text }, 'rename subtask')} className="subtask-title" label="subtask" />
       <button

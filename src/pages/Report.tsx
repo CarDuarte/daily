@@ -7,12 +7,13 @@ import { setParam } from '../lib/filter';
 import { byOrder } from '../lib/logic';
 import { buildReport, type Period, rangeOf, type ReportBy, type ReportSection, toHtml, toMarkdown } from '../lib/report';
 import { useQuery } from '../router';
-import { useDb } from '../state';
+import { accountsAtom, useAtom, useDb } from '../state';
 
 const MAX_BACK = 260;
 
 export function ReportPage() {
   const db = useDb();
+  const accounts = useAtom(accountsAtom);
   const [query, setQuery] = useQuery();
   const params = new URLSearchParams(query);
   const today = todayKey();
@@ -26,8 +27,8 @@ export function ReportPage() {
 
   const range = rangeOf(period, back, today, db.settings.weekStartsOn);
   const report = useMemo(
-    () => buildReport(db, { range, by, today, ownerId, projectId, notes }),
-    [db, range.from, range.to, by, today, ownerId, projectId, notes],
+    () => buildReport(db, { range, by, today, ownerId, projectId, notes, accounts }),
+    [db, range.from, range.to, by, today, ownerId, projectId, notes, accounts],
   );
   const name = period === 'week' ? ['This week', 'Last week'][back] ?? `${back} weeks ago` : ['This month', 'Last month'][back] ?? range.title;
 
@@ -129,7 +130,7 @@ export function ReportPage() {
       </div>
 
       {empty ? (
-        <EmptyState title="Nothing to report">No tasks were finished in this period, and nothing is in progress or due.</EmptyState>
+        <EmptyState title="Nothing to report">No tasks were finished or got an update in this period, and nothing is in progress or due.</EmptyState>
       ) : (
         <div className="card report">
           {report.sections.filter((s) => s.count).map((s) => (
@@ -162,6 +163,15 @@ function Section({ section }: { section: ReportSection }) {
                   <span className="report-text">{item.title}</span>
                 )}
                 {item.detail && <span className="muted small"> {item.detail}</span>}
+                {item.updates && (
+                  <ul className="report-updates">
+                    {item.updates.map((u) => (
+                      <li key={u.id}>
+                        <span className="muted small">{u.detail}:</span> <span className="report-text">{u.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>

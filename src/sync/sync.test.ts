@@ -3,9 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { automationDefaults, buildSeed } from '../lib/logic';
 import { applyChanges, everything, fromServer, recordOf, toCollections, toStore } from '../lib/wire';
-import type { Changes, DB, RawCollections, SessionInfo, Task, WireRecord } from '../types';
+import type { Changes, DB, RawCollections, SessionInfo, Task, Update, WireRecord } from '../types';
 
-vi.mock('./cache', () => ({ load: async () => null, save: async () => undefined, clear: async () => undefined }));
+vi.mock('./cache', () => ({ load: vi.fn(async () => null), save: async () => undefined, clear: async () => undefined }));
 
 /** localStorage as far as the outbox uses it: its entries are ordinary keys of the object. */
 function fakeStorage() {
@@ -161,6 +161,42 @@ describe('other people and devices', () => {
   });
 });
 
+describe('the copy in this browser', () => {
+  const update: Update = { id: 'u', taskId: 'seed-t1', projectId: 'seed-tour', by: 'eva', text: 'Hello', createdAt: '2026-11-03T10:00:00.000Z', updatedAt: '2026-11-03T10:00:00.000Z' };
+  /** Opens the page again, with what it had kept when it last heard from the server. */
+  const openAgain = async (collections: RawCollections) => {
+    const cache = await import('./cache');
+    vi.mocked(cache.load).mockResolvedValueOnce({ version: String(server.version), collections, storage: null, session });
+    modules.state.dbAtom.set(null);
+    vi.mocked(modules.api.api.state).mockClear();
+    expect(await modules.sync.showCopy()).toBe(true);
+  };
+
+  it('is shown at once, and only what is newer is loaded', async () => {
+    others({ put: [{ c: 'updates', d: update }], del: [] });
+    await openAgain(toCollections(server.db) as RawCollections);
+    expect(screen().updates).toEqual([update]);
+    await modules.sync.sync('refresh');
+    expect(modules.api.api.state).toHaveBeenCalledWith(String(server.version));
+  });
+
+  it('is loaded again completely when an earlier version of Daily made it, because that one left out what it didn’t know', async () => {
+    others({ put: [{ c: 'updates', d: update }], del: [] });
+    const { updates: _, ...known } = toCollections(server.db) as RawCollections;
+    await openAgain(known);
+    expect(titleOf(screen())).toBe(titleOf(server.db));
+    // Also when a change is still waiting, and the server wants everything loaded again after it.
+    const { api } = modules.api;
+    const batch = vi.mocked(api.batch).getMockImplementation()!;
+    vi.mocked(api.batch).mockImplementationOnce(async (changes) => ({ ...(await batch(changes)), base: null }));
+    rename('Changed while offline');
+    await modules.sync.sync('refresh');
+    expect(api.state).toHaveBeenCalledWith(null);
+    expect(screen().updates).toEqual([update]);
+    expect(titleOf(screen())).toBe('Changed while offline');
+  });
+});
+
 describe('two people working on the same things', () => {
   it('both keep what they changed on a task', async () => {
     others(editTask(server.db, 'seed-t1', { notes: 'Theirs', statusId: 'done' }));
@@ -177,6 +213,43 @@ describe('two people working on the same things', () => {
     for (const db of [server.db, screen()]) expect([titleOf(db), titleOf(db, 'seed-t2')]).toEqual([undefined, 'In time']);
     expect(messages()).toMatch(/“Too late” was deleted or is no longer shared with you/);
     expect(modules.outbox.size()).toBe(0);
+  });
+
+  it('hear when what they write on a task, or wrote, is gone', async () => {
+    const { addUpdate, editUpdate } = await import('../actions');
+    addUpdate('seed-t1', 'First');
+    addUpdate('seed-t2', 'Second');
+    await modules.sync.sync();
+    const [first, second] = screen().updates;
+    others({ put: [], del: [{ c: 'tasks', id: 'seed-t1' }, { c: 'updates', id: first.id }] });
+    vi.advanceTimersByTime(1000);
+    addUpdate('seed-t1', 'Too late');
+    await modules.sync.sync();
+    expect(messages()).toMatch(/“Click a status to change it” was deleted or is no longer shared with you/);
+
+    others({ put: [], del: [{ c: 'updates', id: second.id }] });
+    editUpdate(second.id, 'Too late as well');
+    await modules.sync.sync();
+    expect(messages()).toMatch(/Some changes weren’t saved/);
+    expect(screen().updates.filter((u) => u.taskId === 'seed-t2')).toEqual([]);
+  });
+
+  it('see what was written on a task that moved meanwhile, wherever that is', async () => {
+    const { addUpdate } = await import('../actions');
+    others(editTask(server.db, 'seed-t1', { projectId: 'seed-inbox', groupId: 'seed-inbox-tasks' }));
+    addUpdate('seed-t1', 'Written where it was');
+    await modules.sync.sync();
+    for (const db of [server.db, screen()]) expect(db.updates.map((u) => [u.text, u.projectId])).toEqual([['Written where it was', 'seed-inbox']]);
+  });
+
+  it('move a task without a word about an update that someone deleted meanwhile', async () => {
+    const { addUpdate, moveTask } = await import('../actions');
+    addUpdate('seed-t1', 'First');
+    await modules.sync.sync();
+    others({ put: [], del: [{ c: 'updates', id: screen().updates[0].id }] });
+    moveTask('seed-t1', 'seed-inbox-tasks', null);
+    await modules.sync.sync();
+    expect([screen().tasks.find((t) => t.id === 'seed-t1')!.projectId, screen().updates, messages()]).toEqual(['seed-inbox', [], '']);
   });
 
   it('aren’t bothered about things that only are theirs', async () => {
@@ -226,6 +299,21 @@ describe('someone else signing in on this browser', () => {
     // The edit is still in Ana's outbox, in case it didn't arrive.
     modules.sync.openFor(session);
     expect(modules.outbox.size()).toBe(1);
+  });
+});
+
+describe('an update that isn’t finished', () => {
+  it('stays in this browser until it is added, or you sign out', async () => {
+    const { keepDraft, readDraft } = await import('./drafts');
+    keepDraft('me.seed-t1', 'Half a sen');
+    keepDraft('me.seed-t2', 'Something else');
+    keepDraft('me.seed-t2', '');
+    expect([readDraft('me.seed-t1'), readDraft('me.seed-t2')]).toEqual(['Half a sen', '']);
+    rename('Waiting');
+    modules.sync.signedOut(); // The session ended by itself, so all of it is for later.
+    expect(readDraft('me.seed-t1')).toBe('Half a sen');
+    modules.sync.eraseLocal();
+    expect(readDraft('me.seed-t1')).toBe('');
   });
 });
 

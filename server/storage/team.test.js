@@ -1,5 +1,6 @@
 // Postgres storage with several people: what is shared, what is personal, and what is hidden.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { updatesOn } from '../../src/lib/updates.ts';
 import { createInProcessPostgres } from '../in-process-postgres.js';
 import { createPostgresStorage } from './postgres.js';
 import { OWNER } from './records.js';
@@ -12,10 +13,14 @@ const today = () => '2026-11-03';
 
 const project = (id, members) => ({ c: 'projects', d: { id, name: id, ...(members ? { members } : {}) } });
 const task = (id, projectId = 'p', title = id) => ({ c: 'tasks', d: { id, projectId, title } });
+const update = (id, taskId, projectId = 'p', text = id) => ({ c: 'updates', d: { id, taskId, projectId, text } });
 const patch = (c, d) => ({ c, d, patch: true });
 const change = (...put) => ({ put, del: [] });
 const remove = (...ids) => ({ put: [], del: ids.map((id) => ({ c: id.startsWith('p') ? 'projects' : 'tasks', id })) });
 const titlesOf = async (store) => (await store.state()).collections.tasks.map((t) => t.title).sort();
+/** The updates the app shows: those that are with their task. */
+const shown = ({ tasks, updates }) => tasks.flatMap(updatesOn(updates.map((u) => ({ createdAt: '', ...u }))));
+const updatesOf = async (store) => shown((await store.state()).collections).map((u) => u.text).sort();
 
 describe('Postgres storage, shared by several people', () => {
   /** A storage with three accounts and what each of them sees. */
@@ -124,6 +129,87 @@ describe('Postgres storage, shared by several people', () => {
     expect((await ben.state()).collections.projects).toEqual([]);
   });
 
+  it('shows updates to whoever sees their task, and to nobody else', async () => {
+    const { ana, ben, eva } = await team();
+    await ana.apply(change(project('p', ['ana', 'ben']), task('t'), update('u', 't')));
+    await ben.apply(change(update('from ben', 't')));
+    expect([await updatesOf(ana), await updatesOf(ben)]).toEqual([['from ben', 'u'], ['from ben', 'u']]);
+    expect((await eva.state()).collections.updates).toEqual([]);
+    expect((await eva.apply(change(patch('updates', { id: 'u', text: 'Changed' }), update('new', 't')))).refused).toEqual([{ c: 'updates', id: 'u' }, { c: 'updates', id: 'new' }]);
+    await eva.apply({ put: [], del: [{ c: 'updates', id: 'u' }] });
+    expect(await updatesOf(ana)).toEqual(['from ben', 'u']);
+  });
+
+  it('takes all updates along when their task moves to where others can’t see it, and back', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('open'), project('p', ['ana']), task('t', 'open'), update('known', 't', 'open'), task('other', 'open'), update('stays', 'other', 'open')));
+    await ben.apply(change(update('from ben', 't', 'open')));
+    const { version } = await ben.state();
+    // What Ana's browser sends when it hasn't heard of Ben's update yet.
+    await ana.apply(change(patch('tasks', { id: 't', projectId: 'p' }), patch('updates', { id: 'known', projectId: 'p' })));
+    const seen = (await ben.state(version)).collections;
+    expect(seen.updates.map((u) => u.text)).toEqual(['stays']);
+    expect(await updatesOf(ana)).toEqual(['from ben', 'known', 'stays']);
+    await ana.apply(change(patch('tasks', { id: 't', projectId: 'open' })));
+    expect(await updatesOf(ben)).toEqual(['from ben', 'known', 'stays']);
+  });
+
+  it('doesn’t move updates when their task isn’t moved either', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('open'), project('p', ['ana']), task('t', 'open'), update('u', 't', 'open')));
+    expect((await ben.apply(change(patch('tasks', { id: 't', projectId: 'p' })))).refused).toEqual([{ c: 'tasks', id: 't' }]);
+    expect(await updatesOf(ben)).toEqual(['u']);
+  });
+
+  it('puts an update where its task is by now, unless the person writing can’t see that any more', async () => {
+    const { ana, ben, eva } = await team();
+    await ana.apply(change(project('open'), project('p', ['ana', 'eva']), task('t', 'open')));
+    await ana.apply(change(patch('tasks', { id: 't', projectId: 'p' })));
+    // Eva and Ben were offline all that time.
+    const written = (id) => change(patch('tasks', { id: 't', updatedAt: 'now' }), update(id, 't', 'open'));
+    expect((await eva.apply(written('from eva'))).refused).toEqual([]);
+    expect((await ben.apply(written('from ben'))).refused).toEqual([{ c: 'tasks', id: 't' }]);
+    expect(await updatesOf(ana)).toEqual(['from eva']);
+    // That stays so when Ana goes on with the task.
+    await ana.apply(change(patch('tasks', { id: 't', updatedAt: 'later' }), update('from ana', 't')));
+    await ana.apply(change(project('p2', ['ana']), patch('tasks', { id: 't', projectId: 'p2' })));
+    expect(await updatesOf(ana)).toEqual(['from ana', 'from eva']);
+  });
+
+  it('deletes all updates of a deleted project, and brings the known ones back on undo', async () => {
+    const { ana, ben } = await team();
+    await ana.apply(change(project('p'), task('t'), update('known', 't')));
+    await ben.apply(change(update('from ben', 't')));
+    await ana.apply({ put: [], del: [{ c: 'projects', id: 'p' }, { c: 'tasks', id: 't' }, { c: 'updates', id: 'known' }] });
+    expect((await ben.state()).collections.updates).toEqual([]);
+    await ana.apply(change(project('p'), task('t'), update('known', 't')));
+    expect(await updatesOf(ben)).toEqual(['known']);
+  });
+
+  it('keeps updates a day for a task that was deleted without them, and then deletes them too', async () => {
+    const { storage, ana, ben } = await team();
+    const kept = async () => (await ana.state()).collections.updates.map((u) => u.id).sort();
+    const known = [task('t'), update('known', 't')];
+    const deletion = { put: [], del: [{ c: 'tasks', id: 't' }, { c: 'updates', id: 'known' }] };
+    await ana.apply(change(project('p'), ...known, task('other'), update('stays', 'other')));
+    await ben.apply(change(update('from ben', 't')));
+    await ana.apply(deletion);
+    await ben.apply(change(update('too late', 't')));
+    await storage.tidy();
+    expect(await updatesOf(ana)).toEqual(['stays']);
+    await ana.apply(change(...known)); // Undo.
+    expect(await updatesOf(ana)).toEqual(['from ben', 'known', 'stays', 'too late']);
+
+    await ana.apply(deletion);
+    const { version } = await ben.state();
+    await database.query(`update daily_data set updated_at = now() - interval '25 hours' where id = 't'`);
+    expect(await kept()).toEqual(['from ben', 'stays', 'too late']);
+    await storage.tidy();
+    expect(await kept()).toEqual(['stays']);
+    // Browsers that have them hear that they are gone.
+    expect((await ben.state(version)).changes).toEqual({ put: [], del: ['from ben', 'too late'].map((id) => ({ c: 'updates', id })) });
+  });
+
   it('reveals nothing about a private project when it is deleted', async () => {
     const { ana, ben } = await team();
     await ana.apply(change(project('p', ['ana']), task('t')));
@@ -200,7 +286,7 @@ describe('Postgres storage, shared by several people', () => {
     expect((await eva.state()).collections.tasks).toEqual([]);
   });
 
-  // Three people do random things to projects, tasks and who may see them. Each follows along the
+  // Three people do random things to projects, tasks, updates and who may see them. Each follows along the
   // way a browser does, by asking what changed, and must always see what a new browser would.
   it.each([1, 2, 3, 4])('shows someone who follows along exactly what a new browser gets (run %i)', async (seed) => {
     let state = seed * 7919;
@@ -210,9 +296,10 @@ describe('Postgres storage, shared by several people', () => {
     const people = [{ id: 'ana', store: ana }, { id: 'ben', store: ben }, { id: 'eva', store: eva }].map((p) => ({ ...p, version: null, seen: new Map() }));
     const projects = ['p1', 'p2', 'p3'];
     const tasks = ['t1', 't2', 't3', 't4', 't5'];
+    const updates = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
     const members = (me) => pick([null, [me], [me, 'ana'].sort(), [me, 'eva'].sort()]);
     const something = (me) => {
-      switch (random(8)) {
+      switch (random(12)) {
         case 0: return change({ c: 'projects', d: { id: pick(projects), name: String(random(100)), members: members(me) } });
         case 1: return change(patch('projects', { id: pick(projects), members: members(me) }));
         case 2: return change(patch('projects', { id: pick(projects), name: String(random(100)) }));
@@ -220,26 +307,36 @@ describe('Postgres storage, shared by several people', () => {
         case 4: return change(patch('tasks', { id: pick(tasks), projectId: pick(projects) }));
         case 5: return change(patch('tasks', { id: pick(tasks), title: String(random(100)) }));
         case 6: return { put: [{ c: 'projects', d: { id: pick(projects), name: 'both', members: members(me) } }, patch('tasks', { id: pick(tasks), projectId: pick(projects) })], del: [{ c: 'tasks', id: pick(tasks) }] };
+        case 7: case 8: return change(update(pick(updates), pick(tasks), pick(projects), String(random(100))));
+        case 9: return change(patch('updates', { id: pick(updates), text: String(random(100)) }));
+        case 10: return { put: [], del: [{ c: 'updates', id: pick(updates) }] };
         default: return { put: [], del: [{ c: random(3) ? 'tasks' : 'projects', id: random(3) ? pick(tasks) : pick(projects) }] };
       }
     };
-    const plain = (collections) => new Map(['projects', 'tasks'].flatMap((c) => collections[c].map((d) => [`${c}/${d.id}`, JSON.stringify(Object.entries(d).sort())])).sort());
+    const plain = (collections) => new Map(['projects', 'tasks', 'updates'].flatMap((c) => collections[c].map((d) => [`${c}/${d.id}`, JSON.stringify(Object.entries(d).sort())])).sort());
+    const read = (value) => value && Object.fromEntries(JSON.parse(value));
+    /** Leaves out the updates that aren't with their task, the same as the app does. */
+    const onScreen = (seen) => new Map([...seen].filter(([key, value]) => !key.startsWith('updates/') || read(seen.get(`tasks/${read(value).taskId}`))?.projectId === read(value).projectId).sort());
     for (let step = 0; step < 45; step++) {
       const { id, store } = pick(people);
       const changes = something(id);
       const { refused } = await store.apply(changes);
       const after = plain((await store.state()).collections);
-      for (const { c, d } of changes.put) expect(after.has(`${c}/${d.id}`) || refused.some((r) => r.id === d.id), 'saved or refused').toBe(true);
+      for (const { c, d } of changes.put) {
+        expect(after.has(`${c}/${d.id}`) || refused.some((r) => r.id === d.id), 'saved or refused').toBe(true);
+        // What someone writes on a task they see is there, also when that isn't where their browser thought.
+        if (c === 'updates' && after.has(`tasks/${d.taskId}`) && !refused.length) expect(onScreen(after).has(`${c}/${d.id}`), 'with its task').toBe(true);
+      }
       for (const person of people) {
         if (random(3) === 0) continue; // Not everyone looks every time.
         const next = await person.store.state(person.version);
         if (next.changes) {
           for (const x of next.changes.del) person.seen.delete(`${x.c}/${x.id}`);
           const put = (c) => next.changes.put.filter((p) => p.c === c).map((p) => p.d);
-          for (const [key, value] of plain({ projects: put('projects'), tasks: put('tasks') })) person.seen.set(key, value);
+          for (const [key, value] of plain({ projects: put('projects'), tasks: put('tasks'), updates: put('updates') })) person.seen.set(key, value);
         } else if (next.collections) person.seen = plain(next.collections);
         person.version = next.version;
-        expect(new Map([...person.seen].sort()), `${person.id} after step ${step}`).toEqual(plain((await person.store.state()).collections));
+        expect(onScreen(person.seen), `${person.id} after step ${step}`).toEqual(onScreen(plain((await person.store.state()).collections)));
       }
     }
   });

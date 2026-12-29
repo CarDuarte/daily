@@ -71,13 +71,13 @@ export function GlobalSearch() {
       total: found.total,
       items: [
         ...found.projects.map((p): Item => ({ key: p.id, section: 'Projects', icon: p.icon, title: p.name, run: () => navigate({ page: 'project', id: p.id }) })),
-        ...found.tasks.map(({ task, excerpt }): Item => ({
+        ...found.tasks.map(({ task, excerpt, part }): Item => ({
           key: task.id,
           section: 'Tasks',
           icon: isDone(db.settings, task) ? <CircleCheck size={15} /> : <CircleDashed size={15} />,
           title: task.title,
           sub: excerpt ?? projects.get(task.projectId)?.name,
-          run: () => openTask(task.id),
+          run: () => openTask(task.id, part),
         })),
         ...commands.filter((c) => words.every((w) => plain(c.title).includes(w))).slice(0, 3),
       ],

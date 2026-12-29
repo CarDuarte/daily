@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, CalendarClock, CircleDot, CloudOff, CloudUpload, FolderOpen, UserRound, Zap } from 'lucide-react';
+import { Bell, CalendarClock, CircleDot, CloudOff, CloudUpload, FolderOpen, MessageSquareText, UserRound, Zap } from 'lucide-react';
 import { clearInbox, errorMessage, markRead, openTask, toast } from '../actions';
 import { formatTimestamp } from '../lib/dates';
 import { navigate } from '../router';
@@ -9,7 +9,7 @@ import { sync } from '../sync/sync';
 import type { Notice } from '../types';
 import { Popover, useAnchor } from './ui';
 
-const ICONS: Record<Notice['kind'], typeof Bell> = { assigned: UserRound, status: CircleDot, shared: FolderOpen, automation: Zap, due: CalendarClock };
+const ICONS: Record<Notice['kind'], typeof Bell> = { assigned: UserRound, status: CircleDot, update: MessageSquareText, shared: FolderOpen, automation: Zap, due: CalendarClock };
 const MAX_SHOWN = 40;
 
 export function NotificationBell() {
@@ -21,7 +21,7 @@ export function NotificationBell() {
   const open = (notice: Notice) => {
     pop.close();
     markRead([notice.id]);
-    if (notice.taskId) openTask(notice.taskId);
+    if (notice.taskId) openTask(notice.taskId, notice.id);
     else if (notice.projectId) navigate({ page: 'project', id: notice.projectId });
     else if (notice.kind === 'due') navigate({ page: 'today', date: null });
     else navigate({ page: 'work' });
@@ -73,7 +73,7 @@ export function NotificationBell() {
             })}
           </ul>
         ) : (
-          <p className="muted small inbox-empty">Nothing new. You hear here about tasks that are due, tasks others give you, and automations that notify you.</p>
+          <p className="muted small inbox-empty">Nothing new. You hear here about tasks that are due, tasks others give you, updates on yours or that mention you, and automations that notify you.</p>
         )}
         <PushToggle />
       </Popover>

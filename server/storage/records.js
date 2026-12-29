@@ -6,6 +6,7 @@ export const COLLECTIONS = [
   'projects',
   'groups',
   'tasks',
+  'updates',
   'automations',
   'activities',
   'routines',
@@ -21,9 +22,9 @@ export const OWNER = 'owner';
 /** The space that holds what everyone shares; each person also has a space named after their id. */
 export const TEAM = 'team';
 
-const SHARED = ['projects', 'groups', 'tasks', 'automations'];
+const SHARED = ['projects', 'groups', 'tasks', 'updates', 'automations'];
 
-/** Projects, tasks and labels are shared; time, routines, notes, plans and notifications are personal. */
+/** Projects, tasks, updates and labels are shared; time, routines, notes, plans and notifications are personal. */
 export const isShared = (c, id) => SHARED.includes(c) || (c === 'meta' && id === 'settings');
 
 /** The project that decides who may see a record, or null when everyone may. */

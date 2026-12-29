@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Automation, Changes, DB, Notice, Project, Subtask, Task } from '../types';
+import type { Automation, Changes, DB, Notice, Project, Subtask, Task, Update } from '../types';
 import { type Context, describeAutomation, occursOn, runOnChanges, runOnDates, sentence } from './automations';
 import { withEffects } from './effects';
 import { automationDefaults, buildSeed, groupDefaults, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
@@ -272,6 +272,32 @@ describe('what a change brings along', () => {
     expect(withEffects(db, many, context()).changes.notify!.map((n) => n.d.text)).toEqual(['Ana assigned you 4 tasks']);
     expect(withEffects(db, many, context({ me: 'ben' })).changes.notify ?? []).toEqual([]);
     expect(withEffects(db, many, context({ accounts: false })).changes.notify).toBeUndefined();
+  });
+
+  it('tells people what others write on their tasks, and whoever is mentioned', () => {
+    const db = setup([], [{ ownerId: 'p-ben' }]);
+    const update: Update = { ...stamps, id: 'u', taskId: 't', projectId: 'p', by: 'ana', text: 'Called  them.\nThey agree.' };
+    const heard = (from: DB, d: Update, extra?: Partial<Context>) => withEffects(from, { put: [{ c: 'updates', d }], del: [] }, context(extra)).changes.notify?.map((n) => [n.to, n.d.id, n.d.kind, n.d.text]) ?? [];
+    expect(heard(db, update)).toEqual([['ben', 'u', 'update', 'Ana wrote on “Fix it”: Called them. They agree.']]);
+    expect(heard(db, { ...update, text: '@Ben and @Luis' })).toEqual([['ben', 'u', 'update', 'Ana mentioned you on “Fix it”: @Ben and @Luis']]);
+    expect(heard(db, update, { me: 'ben' })).toEqual([]);
+    expect(heard(db, update, { accounts: false })).toEqual([]);
+    expect(heard({ ...db, tasks: [] }, update)).toEqual([]);
+    // An edit is no news, except for someone who wasn't mentioned before.
+    const written = { ...db, updates: [update] };
+    expect(heard(written, { ...update, text: 'Called them. They agreed.' })).toEqual([]);
+    expect(heard(written, { ...update, text: '@ben: called them.' }).map(([to]) => to)).toEqual(['ben']);
+    const long = withEffects(db, { put: [{ c: 'updates', d: { ...update, text: 'word '.repeat(100) } as Update }], del: [] }, context()).changes.notify![0].d.text;
+    expect(long).toBe(`Ana wrote on “Fix it”: ${'word '.repeat(24).trim()}…`);
+  });
+
+  it('deletes updates with their task, and tells nobody when they move along with it', () => {
+    const db = { ...setup([], [{ ownerId: 'p-ben' }, { id: 't2' }]), updates: ['t', 't2'].map((taskId) => ({ ...stamps, id: `on ${taskId}`, taskId, projectId: 'p', by: 'ana', text: '@ben' })) };
+    const moved = withEffects(db, edit(db, { projectId: 'q', groupId: 'h' }), context()).changes;
+    expect(moved.notify).toBeUndefined();
+    expect(applyChanges(db, moved).updates.map((u) => u.projectId)).toEqual(['q', 'p']);
+    const deletion: Changes = { put: [], del: [{ c: 'tasks', id: 't' }] };
+    expect(withEffects(db, deletion, context()).changes.del).toEqual([{ c: 'tasks', id: 't' }, { c: 'updates', id: 'on t' }]);
   });
 
   it('tells people a project was shared with them', () => {

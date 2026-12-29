@@ -39,6 +39,39 @@ const STEPS = [
   ['List what is there', 'Remove what nobody needs', 'Go through it with the team'],
 ];
 
+/** Updates on some of the tasks: who wrote them, how many days ago, and what. */
+const UPDATES = {
+  'Replace the laptop inventory': [
+    ['alex', 20, 'The list says 212 laptops, the cupboards say 187. The truth is somewhere in between.'],
+    ['sam', 17, 'Counted the second floor. 14 of them were written off years ago.'],
+    ['priya', 13, '@Alex my team has six that aren’t on any list. I sent you the serial numbers.'],
+    ['alex', 10, 'Added those six. 19 left to find.'],
+    ['sam', 6, 'Found nine in the storage room, still in their boxes.'],
+    ['alex', 3, 'Every laptop gets a label now, so we only have to do this once.'],
+    ['priya', 1, 'My team is done. @Alex the last four are with people who are away until next week, is that all right?'],
+  ],
+  'Update the course catalog': [
+    ['priya', 5, 'Asked the print shop for a quote. They answer by the end of the week.'],
+    ['alex', 4, 'Good. Ask them how long it takes, too. Last year that was two months.'],
+    ['priya', 1, 'Three weeks this time, and cheaper than before. The quote is in the notes.'],
+  ],
+  'Clean up the firewall rules': [
+    ['alex', 5, 'Nobody seems to know what rule 40 is for. @Sam does your team still use it?'],
+    ['sam', 4, 'We don’t. The last entry in the log is from spring.'],
+    ['alex', 2, 'Then it can go. I made a copy of the settings first, see https://example.com/docs/copies.'],
+  ],
+  'Document the offsite copies': [
+    ['alex', 3, 'First draft is ready.\n\nStill missing:\n- how to get a copy back\n- pictures\n- someone who reads it from start to end'],
+    ['priya', 2, 'I can read it on Thursday.'],
+  ],
+  'Replace the VPN access list': [
+    ['sam', 4, 'Tested the new one with five people. It works, but the old entries have to go first.'],
+    ['sam', 1, 'Half of them are gone. The rest waits for the maintenance window.'],
+  ],
+  'Test the certificate list': [['priya', 6, 'Found the cause: one certificate had expired. Renewed it for a year and put a reminder in the calendar.']],
+  'Plan the access points': [['sam', 8, 'Moved to next week, because the ladder is on loan.']],
+};
+
 const DEMO_PASSWORD = 'just trying daily';
 
 /** One person's data in a folder, started over each time. */
@@ -59,12 +92,19 @@ export async function createTeamDemoStorage() {
   await storage.accounts.add(account('priya', 'Priya', 'member'));
   await storage.accounts.add(account('sam', 'Sam', 'member'));
 
-  const collections = demoCollections();
+  const accountOf = (person) => (person === 'alex' ? OWNER : person);
+  const collections = demoCollections(new Date(), accountOf);
   const settings = collections.meta.find((m) => m.id === 'settings');
-  settings.people = settings.people.map((person) => ({ ...person, account: person.id === 'alex' ? OWNER : person.id }));
+  settings.people = settings.people.map((person) => ({ ...person, account: accountOf(person.id) }));
   for (const p of collections.projects) if (p.name === 'Learning' || p.name === 'Inbox') p.members = [OWNER];
   collections.meta.find((m) => m.id === 'prefs').inboxProject = 'seed-inbox';
   await storage.open(OWNER).apply(everythingIn(collections));
+
+  // The last thing Priya wrote to Alex is still unread.
+  const { id, text, taskId, projectId, createdAt } = collections.updates.findLast((u) => u.by === 'priya' && u.text.includes('@Alex'));
+  const { title } = collections.tasks.find((t) => t.id === taskId);
+  const notice = { id, kind: 'update', text: `Priya mentioned you on “${title}”: ${text}`, at: createdAt, taskId, projectId };
+  await storage.open('priya').apply({ put: [], del: [], notify: [{ to: OWNER, d: notice }] });
   return { ...storage, demoPassword: DEMO_PASSWORD, demoLogins: ['alex@example.com', 'priya@example.com', 'sam@example.com'] };
 }
 
@@ -73,7 +113,8 @@ const everythingIn = (collections) => ({ put: Object.entries(collections).flatMa
 const pad = (n) => String(n).padStart(2, '0');
 const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export function demoCollections(now = new Date()) {
+/** `accountOf` gives a person's account. Without accounts nobody has one. */
+export function demoCollections(now = new Date(), accountOf = () => null) {
   const random = generator(20);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const chance = (p) => random() < p;
@@ -157,6 +198,15 @@ export function demoCollections(now = new Date()) {
       });
     });
   });
+
+  for (const [title, updates] of Object.entries(UPDATES)) {
+    const task = cols.tasks.find((t) => t.title === title);
+    updates.forEach(([person, daysAgo, text], i) => {
+      const written = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, 9 + i, (daysAgo * 17) % 60).toISOString();
+      cols.updates.push({ ...stamps(written), id: `demo-u-${task.id}-${i}`, taskId: task.id, projectId: task.projectId, by: accountOf(person), text });
+      if (written > task.updatedAt) task.updatedAt = written;
+    });
+  }
 
   // Something for the Today page: two tasks for today, two left over from earlier days.
   const open = cols.tasks.filter((t) => t.statusId !== 'done' && t.projectId !== 'demo-p4');

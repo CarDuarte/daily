@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Automation, Changes, DB, Group, Project, Put, RawCollections, RawRecord, Task, WireRecord } from '../types';
+import type { Automation, Changes, DB, Group, Project, Put, RawCollections, RawRecord, Task, Update, WireRecord } from '../types';
 import { automationDefaults, buildSeed, defaultSettings, projectDefaults } from './logic';
-import { applyChanges, combine, everything, fromServer, normalizeSettings, recordOf, toCollections, toStore } from './wire';
+import { applyChanges, applyStored, combine, everything, fromServer, normalizeSettings, recordOf, toCollections, toStore } from './wire';
 
 const load = (db: DB) => fromServer(JSON.parse(JSON.stringify(toCollections(db))) as RawCollections)!;
 const seed = buildSeed('2026-11-03');
+const update: Update = { id: 'u1', taskId: 'seed-t1', projectId: 'seed-tour', by: 'owner', text: 'Called them', createdAt: '2026-11-03T09:00:00.000Z', updatedAt: '2026-11-03T09:30:00.000Z' };
 
 describe('wire format', () => {
   it('round-trips the whole database through the server records', () => {
@@ -21,6 +22,7 @@ describe('wire format', () => {
       projects: seed.projects.map((p) => (p.id === 'seed-tour' ? { ...p, favorite: true, members: ['owner'] } : p)),
       groups: seed.groups.map((g) => (g.id === 'seed-tour-next' ? { ...g, collapsed: true } : g)),
       tasks: seed.tasks.map((t, i) => (i === 0 ? { ...t, ownerId: 'carlos', repeat: { every: 2, unit: 'week' as const } } : t)),
+      updates: [update],
       routineChecks: { '2026-11-03': ['seed-r1'] },
       dayNotes: { '2026-11-03': 'A good day' },
       timer: { title: 'Writing', projectId: 'seed-tour', taskId: null, startedAt: '2026-11-03T09:00:00.000Z' },
@@ -58,6 +60,7 @@ describe('wire format', () => {
       meta: [{ id: 'settings' }],
       projects: [{ id: 'p', name: 7, icon: {}, members: 'ana', checks: 'x' }],
       tasks: [odd],
+      updates: [{ id: 'u', taskId: 'x', projectId: 'p', text: null, by: {}, updatedAt: 'whenever' }],
       automations: [
         rule('fine', { when: { on: 'due', days: 1 }, then: [{ do: 'priority', value: null }] }),
         rule('no trigger', { when: null }),
@@ -68,6 +71,7 @@ describe('wire format', () => {
     })!;
     expect(db.tasks[0]).toMatchObject({ title: 'New task', tags: ['ok'], subtasks: [{ id: 's', title: 'Fine', done: false, statusId: null, dueDate: null }], dueDate: null, progress: 0 });
     expect(Number.isNaN(Date.parse(db.tasks[0].updatedAt))).toBe(false);
+    expect(db.updates[0]).toMatchObject({ text: '', by: null, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() });
     expect(db.projects[0]).toMatchObject({ name: projectDefaults().name, icon: projectDefaults().icon, members: null, checks: {} });
     expect(db.automations.map((a) => a.enabled)).toEqual([true, false, false, false, false]);
     expect(db.automations[3].then).toEqual([{ do: 'add-tag', value: 'x' }]);
@@ -108,6 +112,26 @@ describe('wire format', () => {
     expect(next.tasks.some((t) => t.id === seed.tasks[1].id)).toBe(false);
     expect(next.dayNotes['2026-11-03']).toBe('hi');
     expect(seed.tasks[0].title).not.toBe('Renamed');
+  });
+
+  it('keeps updates in the project of their task, but takes what the server has as it is', () => {
+    const on = (id: string, taskId: string, projectId: string) => ({ ...update, id, taskId, projectId });
+    const db = { ...seed, updates: [on('with it', 'seed-t1', 'seed-tour'), on('not with it', 'seed-t1', 'somewhere else'), on('on another', 'seed-t2', 'seed-tour')] };
+    const places = (state: DB) => state.updates.map((u) => u.projectId);
+    const move: Changes = { put: [{ c: 'tasks', patch: true, d: { id: 'seed-t1', projectId: 'seed-inbox' } as WireRecord }], del: [] };
+    const moved = applyChanges(db, move);
+    expect(places(moved)).toEqual(['seed-inbox', 'somewhere else', 'seed-tour']);
+    // Written on a screen that still showed the task where it was.
+    const late: Changes = { put: [{ c: 'updates', d: on('late', 'seed-t1', 'seed-tour') }], del: [] };
+    expect(places(applyChanges(moved, late)).at(-1)).toBe('seed-inbox');
+    expect(places(applyStored(moved, late)).at(-1)).toBe('seed-tour');
+    const renamed = applyChanges(db, { put: [{ c: 'tasks', patch: true, d: { id: 'seed-t1', title: 'Renamed' } as WireRecord }], del: [] });
+    expect(renamed.updates).toBe(db.updates);
+  });
+
+  it('leaves out what only a newer version knows', () => {
+    const newer = { put: [{ c: 'reactions', d: { id: seed.tasks[0].id, date: '2026-11-03' } }], del: [{ c: 'reactions', id: 'x' }] } as unknown as Changes;
+    expect(applyStored(seed, newer)).toEqual(seed);
   });
 });
 
@@ -160,6 +184,14 @@ describe('what is stored of a change', () => {
     expect(edit(seed, {}).put).toEqual([]);
     const added = { ...task, id: 'new' };
     expect(toStore(seed, { put: [{ c: 'tasks', d: added }], del: [] }).put).toEqual([{ c: 'tasks', d: recordOf(applyChanges(seed, { put: [{ c: 'tasks', d: added }], del: [] }), 'tasks', 'new') }]);
+  });
+
+  it('is also the time of a task alone, when someone writes an update on it', () => {
+    const touch = (db: DB, put: Put[], del: Changes['del'] = []) => toStore(db, { put: [{ c: 'tasks', d: { ...task, updatedAt: 'later' } as Task }, ...put], del }).put.filter((p) => p.c === 'tasks');
+    const time = [{ c: 'tasks', patch: true, d: { id: task.id, updatedAt: 'later' } }];
+    expect(touch(seed, [{ c: 'updates', d: update }])).toEqual(time);
+    expect(touch({ ...seed, updates: [update] }, [], [{ c: 'updates', id: update.id }])).toEqual(time);
+    expect(touch(seed, [{ c: 'updates', d: { ...update, taskId: other.id } as Update }])).toEqual([]);
   });
 
   it('leaves what others changed at the same time, whoever saves first', () => {

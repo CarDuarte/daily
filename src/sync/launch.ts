@@ -22,7 +22,7 @@ async function openNotice(id: string) {
   }
   if (!notice) return;
   markRead([id]);
-  if (notice.taskId) openTask(notice.taskId);
+  if (notice.taskId) openTask(notice.taskId, notice.id);
   else if (notice.projectId) navigate({ page: 'project', id: notice.projectId });
   else navigate(notice.kind === 'due' ? { page: 'today', date: null } : { page: 'work' });
 }

@@ -8,3 +8,4 @@ export * from './settings';
 export { historyAtom, redo, undo } from './store';
 export * from './tasks';
 export * from './time';
+export * from './updates';

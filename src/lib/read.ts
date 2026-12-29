@@ -14,6 +14,7 @@ import {
   routineDefaults,
   subtaskDefaults,
   taskDefaults,
+  updateDefaults,
 } from './logic';
 
 export const list = <T>(value: unknown): T[] => (Array.isArray(value) ? value : []);
@@ -154,6 +155,7 @@ export const READERS: { [C in EntityCollection]: (record: RawRecord, settings: S
   groups: (r) => fill(groupDefaults(), r) as unknown as EntityMap['groups'],
   tasks: (r, settings) =>
     ({ ...fill(taskDefaults(settings), r), tags: texts(r.tags), files: readFiles(r.files), subtasks: readSubtasks(r.subtasks), repeat: readRepeat(r.repeat) }) as unknown as Task,
+  updates: (r) => fill(updateDefaults(), r) as unknown as EntityMap['updates'],
   automations: readAutomation,
   activities: (r) => fill(activityDefaults(), r) as unknown as EntityMap['activities'],
   routines: (r) => fill(routineDefaults(), r) as unknown as EntityMap['routines'],

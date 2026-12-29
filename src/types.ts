@@ -125,6 +125,20 @@ export interface Task {
   completedAt: string | null;
 }
 
+/** Something someone wrote on a task as the work went on. */
+export interface Update {
+  id: ID;
+  taskId: ID;
+  /** Always the project of its task, because that decides who may see it. */
+  projectId: ID;
+  /** The account that wrote it, or null without accounts. */
+  by: string | null;
+  text: string;
+  createdAt: string;
+  /** Later than createdAt once the text was edited; moving the task doesn't count. */
+  updatedAt: string;
+}
+
 export interface Activity {
   id: ID;
   date: string;
@@ -217,7 +231,7 @@ export interface Automation {
 
 export interface Notice {
   id: ID;
-  kind: 'assigned' | 'status' | 'shared' | 'automation' | 'due';
+  kind: 'assigned' | 'status' | 'update' | 'shared' | 'automation' | 'due';
   text: string;
   at: string;
   taskId: ID | null;
@@ -233,6 +247,7 @@ export interface DB {
   projects: Project[];
   groups: Group[];
   tasks: Task[];
+  updates: Update[];
   automations: Automation[];
   activities: Activity[];
   routines: Routine[];
@@ -249,6 +264,7 @@ export interface EntityMap {
   projects: Project;
   groups: Group;
   tasks: Task;
+  updates: Update;
   automations: Automation;
   activities: Activity;
   routines: Routine;

@@ -77,6 +77,16 @@ function createFileStore(folder, { today = localDay, now = Date.now } = {}) {
 
   const arrived = (file) => Object.keys(file.got).length === file.parts && Object.values(file.got).reduce((a, b) => a + b, 0) === file.size;
 
+  /** An update always is in the project of its task, whichever of the two was saved last (see postgres.js). */
+  function placeUpdates(put) {
+    const moved = put.filter(({ c, d }) => (c === 'tasks' || c === 'updates') && 'projectId' in d);
+    const taskIds = new Set(moved.map(({ c, d }) => (c === 'tasks' ? d.id : d.taskId)));
+    for (const [id, update] of cols.updates) {
+      const task = taskIds.has(update.taskId) && cols.tasks.get(update.taskId);
+      if (task && task.projectId !== update.projectId) cols.updates.set(id, { ...update, projectId: task.projectId });
+    }
+  }
+
   function snapshot() {
     return Object.fromEntries(COLLECTIONS.map((c) => [c, [...cols[c].values()]]));
   }
@@ -155,6 +165,7 @@ function createFileStore(folder, { today = localDay, now = Date.now } = {}) {
         else cols[c].set(d.id, patch ? { ...stored, ...d } : d);
       }
       listFiles(put.filter((x) => x.c === 'tasks' && !x.patch).map((x) => x.d.id));
+      placeUpdates(put);
       return { ...write(), refused };
     },
 

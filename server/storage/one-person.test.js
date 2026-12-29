@@ -36,6 +36,7 @@ const STORAGES = {
 
 const project = (id, members) => ({ c: 'projects', d: { id, name: id, ...(members ? { members } : {}) } });
 const task = (id, projectId = 'p', title = id) => ({ c: 'tasks', d: { id, projectId, title } });
+const update = (id, taskId, projectId = 'p') => ({ c: 'updates', d: { id, taskId, projectId, text: id } });
 const patch = (c, d) => ({ c, d, patch: true });
 const change = (...put) => ({ put, del: [] });
 const remove = (...ids) => ({ put: [], del: ids.map((id) => ({ c: id.startsWith('p') ? 'projects' : 'tasks', id })) });
@@ -92,6 +93,17 @@ describe.each(Object.keys(STORAGES))('%s storage, for one person', (kind) => {
     await store.apply(change(patch('meta', { id: 'prefs', favorites: ['p'] })));
     await store.apply(change(patch('meta', { id: 'prefs', weekStartsOn: 0 })));
     expect((await store.state()).collections.meta).toEqual([{ id: 'prefs', favorites: ['p'], weekStartsOn: 0 }]);
+  });
+
+  it('keeps updates in the project of their task, also when a browser moves only the task or doesn’t know that it moved', async () => {
+    const store = await open();
+    const places = async () => (await store.state()).collections.updates.map((u) => [u.id, u.projectId, u.text]).sort();
+    await store.apply(change(project('p'), project('q'), task('a'), task('b'), update('a1', 'a'), update('b1', 'b')));
+    await store.apply(change(patch('tasks', { id: 'a', projectId: 'q' })));
+    await store.apply(change(update('a2', 'a', 'p')));
+    expect(await places()).toEqual([['a1', 'q', 'a1'], ['a2', 'q', 'a2'], ['b1', 'p', 'b1']]);
+    await store.apply(change(patch('tasks', { id: 'a', projectId: 'p' }), patch('updates', { id: 'a1', projectId: 'p', text: 'Edited' })));
+    expect(await places()).toEqual([['a1', 'p', 'Edited'], ['a2', 'p', 'a2'], ['b1', 'p', 'b1']]);
   });
 
   it('keeps a copy of how things were before each day’s first change', async () => {

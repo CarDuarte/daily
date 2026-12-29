@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DB, Task } from '../types';
+import type { DB, Task, Update } from '../types';
 import { comparator, isFiltering, matcher, readFilter, readSort, setParam, writeFilter } from './filter';
 import { buildSeed, subtaskDefaults, taskDefaults } from './logic';
 import { search } from './search';
@@ -16,7 +16,7 @@ const tasks = [
   task('nobody', { ownerId: 'deleted person', priorityId: 'low' }),
   task('done', { statusId: 'done', ownerId: 'ana', dueDate: '2026-11-01', updatedAt: '2026-10-01T12:00:00.000Z' }),
 ];
-const show = (query: string) => tasks.filter(matcher(readFilter(query), settings, TODAY)).map((t) => t.id);
+const show = (query: string) => tasks.filter(matcher(readFilter(query), { settings, updates: [] }, TODAY)).map((t) => t.id);
 
 describe('filters', () => {
   it.each([
@@ -48,7 +48,7 @@ describe('filters', () => {
       task('step done', { subtasks: [step('a', '2026-11-02', true)] }),
       task('done', { statusId: 'done', subtasks: [step('a', '2026-11-02')] }),
     ];
-    const shown = (due: string) => some.filter(matcher(readFilter(`due=${due}`), settings, TODAY)).map((t) => t.id);
+    const shown = (due: string) => some.filter(matcher(readFilter(`due=${due}`), { settings, updates: [] }, TODAY)).map((t) => t.id);
     expect(shown('overdue')).toEqual(['late step']);
     expect(shown('today')).toEqual(['step today']);
     expect(shown('week')).toEqual(['late step', 'step today']);
@@ -83,5 +83,16 @@ describe('search', () => {
     expect(search(db, 'conexion TEAM').tasks[0].excerpt).toBe('Waiting for the Conexión team');
     expect(search(db, 'getting').projects.map((p) => p.id)).toEqual(['seed-tour']);
     expect(search(db, '  ').total).toBe(0);
+  });
+
+  it('looks in updates too, and the filter for a text finds the same tasks', () => {
+    const update = (id: string, taskId: string, text: string, projectId = 'p'): Update => ({ id, taskId, projectId, by: null, text, createdAt: `2026-11-0${id}T10:00:00.000Z`, updatedAt: '' });
+    const written = { ...db, updates: [update('1', 'open', 'The invoice is on its way'), update('2', 'open', 'Got the INVOICE,\nnumber 77'), update('3', 'nobody', 'invoice', 'another project')] };
+    const { tasks: found, total } = search(written, 'invóice number');
+    expect([total, found]).toEqual([1, [{ task: tasks[1], excerpt: 'Got the INVOICE, number 77', part: '2' }]]);
+    expect(written.tasks.filter(matcher(readFilter('q=invoice+way'), written, TODAY)).map((t) => t.id)).toEqual(['open']);
+    expect(search(db, 'invoice').total).toBe(0);
+    const withStep = { ...db, tasks: [task('steps', { subtasks: [{ ...subtaskDefaults(), id: 's7', title: 'Pay the invoice' }] })] };
+    expect(search(withStep, 'invoice').tasks[0]).toMatchObject({ excerpt: 'Pay the invoice', part: 's7' });
   });
 });

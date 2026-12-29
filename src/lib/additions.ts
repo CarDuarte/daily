@@ -3,12 +3,12 @@
 // account that adds them. So they never take the place of another record, not even of one this
 // person can't see, and a file that is added twice is only there once.
 
-import type { Account, Action, Automation, Changes, DB, Group, Label, Project, Put, Settings, Task, User, WireCollection, WireRecord } from '../types';
+import type { Account, Action, Automation, Changes, DB, Group, Label, Project, Put, Settings, Task, Update, User, WireCollection, WireRecord } from '../types';
 import { isDateBased } from './automations';
 import { addDays, isDateKey } from './dates';
 import { NONE, plain } from './filter';
 import { stableId } from './ids';
-import { byOrder, groupDefaults, nextOrder, projectDefaults, statusOf } from './logic';
+import { byOrder, groupDefaults, listed, nextOrder, projectDefaults, statusOf } from './logic';
 import { likelyPerson, personOf } from './people';
 import type { Labels } from './read';
 import { FIRST_INBOX, inboxOf, isOnlyMine } from './start';
@@ -16,7 +16,7 @@ import { labelsOf } from './wire';
 
 export interface Adding {
   changes: Changes;
-  added: { projects: number; tasks: number; activities: number; routines: number; notes: number; automations: number; views: number };
+  added: { projects: number; tasks: number; updates: number; activities: number; routines: number; notes: number; automations: number; views: number };
   /** In the file, but here already. */
   known: { projects: number; tasks: number };
   /** What the file's tasks need in the lists of statuses, priorities and people. */
@@ -79,6 +79,17 @@ function matchLabels(here: Settings, file: Settings, { user, accounts }: Adder) 
       (l, label) => (me && label.id === meInFile?.id ? l.id === me.id : sameName(l, label)),
       (label) => ({ ...label, account: accountFor(label) }),
     ),
+    /**
+     * The account here of whoever wrote an update, or their name when they have none. A file from
+     * someone's own computer names nobody, because only the person adding it used that one.
+     */
+    writer: (by: string | null): { by: string | null; name?: string } => {
+      const person = by === null ? undefined : personOf(file, by);
+      if (!accounts) return { by: null, name: person?.name };
+      if (by === null || (person && person.id === meInFile?.id)) return { by: user.id };
+      const same = person && [...here.people.map((p) => ({ name: p.name, id: p.account })), ...accounts].find((a) => a.id && sameName(a, person));
+      return same ? { by: same.id! } : { by: null, name: person?.name };
+    },
   };
 }
 
@@ -110,8 +121,8 @@ function withEveryTaskInPlace(file: DB): DB {
 export function additions(here: DB, given: DB, adder: Adder): Adding {
   const { user, accounts, today } = adder;
   const file = withEveryTaskInPlace(given);
-  const { lists, added: labels, status, priority, person } = matchLabels(here.settings, file.settings, adder);
-  const added: Adding['added'] = { projects: 0, tasks: 0, activities: 0, routines: 0, notes: 0, automations: 0, views: 0 };
+  const { lists, added: labels, status, priority, person, writer } = matchLabels(here.settings, file.settings, adder);
+  const added: Adding['added'] = { projects: 0, tasks: 0, updates: 0, activities: 0, routines: 0, notes: 0, automations: 0, views: 0 };
   const known: Adding['known'] = { projects: 0, tasks: 0 };
   const put: Put[] = [];
   const add = (c: WireCollection, d: WireRecord) => put.push({ c, d });
@@ -218,6 +229,18 @@ export function additions(here: DB, given: DB, adder: Adder): Adding {
     added.tasks++;
   }
 
+  // ---------- updates, also on tasks that are here already, as long as nobody else sees those
+  const findUpdate = finder(here.updates, (u) => u.text);
+  const projectOf = new Map([...here.tasks, ...put.filter((p) => p.c === 'tasks').map((p) => p.d as Task)].map((t) => [t.id, t.projectId]));
+  for (const u of file.updates) {
+    const taskId = taskIds.get(u.taskId);
+    const projectId = projectOf.get(taskId ?? '');
+    if (!taskId || !projectId || findUpdate(u) || !(mine.has(projectId) || onlyMine(projects.get(projectId)))) continue;
+    const { by, name } = writer(u.by);
+    add('updates', { ...u, id: idOf(u.id), taskId, projectId, by, text: name ? `${name}: ${u.text}` : u.text } as Update);
+    added.updates++;
+  }
+
   // ---------- automations. One for every project would start to work on other people's too.
   let leftOut = 0;
   const findRule = finder(here.automations, () => '');
@@ -311,13 +334,13 @@ export function additions(here: DB, given: DB, adder: Adder): Adding {
 // ---------- in words
 
 const count = (n: number, one: string, many = `${one}s`) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
-const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /** "10 projects, 666 tasks and 1 routine" */
 export const describeAdded = ({ added }: Adding): string =>
   listed([
     ...count(added.projects, 'project'),
     ...count(added.tasks, 'task'),
+    ...count(added.updates, 'update on a task', 'updates on tasks'),
     ...count(added.activities, 'logged activity', 'logged activities'),
     ...count(added.routines, 'routine'),
     ...count(added.notes, 'daily note'),

@@ -1,4 +1,4 @@
-import type { DB, Label, Settings, Task } from '../types';
+import type { Account, DB, Label, Settings, Task } from '../types';
 
 /** The person an account stands for in the list of task owners. */
 export const personOf = (settings: Settings, accountId: string): Label | null =>
@@ -6,6 +6,10 @@ export const personOf = (settings: Settings, accountId: string): Label | null =>
 
 export const accountOf = (settings: Settings, personId: string | null): string | null =>
   settings.people.find((p) => p.id === personId)?.account ?? null;
+
+/** What to call an account: the name it has among the task owners, or its own. Null when neither is known. */
+export const nameOf = (settings: Settings, accounts: Pick<Account, 'id' | 'name'>[], accountId: string): string | null =>
+  personOf(settings, accountId)?.name ?? accounts.find((a) => a.id === accountId)?.name ?? null;
 
 /**
  * Whether a task is someone's to do: it belongs to them, or to nobody yet. Without accounts there

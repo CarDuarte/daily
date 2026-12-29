@@ -123,6 +123,11 @@
   white-space: pre-wrap;
 }
 
+.report-group .report-updates {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+}
+
 @media print {
   :root,
   [data-theme='dark'] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Automation, DB, Group, Project, Settings, Task } from '../types';
+import type { Automation, DB, Group, Project, Settings, Task, Update } from '../types';
 import { type Adder, additions, describeAdding } from './additions';
 import { activityDefaults, automationDefaults, buildSeed, groupDefaults, projectDefaults, subtaskDefaults, taskDefaults } from './logic';
 import { applyChanges, toStore } from './wire';
@@ -13,6 +13,7 @@ const alone: Adder = { ...adder, accounts: null };
 const project = (id: string, extra: Partial<Project> = {}): Project => ({ ...projectDefaults(), ...stamps, id, name: id, ...extra });
 const group = (id: string, projectId: string, extra: Partial<Group> = {}): Group => ({ ...groupDefaults(), ...stamps, id, projectId, name: id, ...extra });
 const task = (id: string, projectId: string, groupId: string, extra: Partial<Task> = {}): Task => ({ ...taskDefaults(buildSeed(TODAY).settings), ...stamps, id, title: id, projectId, groupId, ...extra });
+const update = (id: string, taskId: string, extra: Partial<Update> = {}): Update => ({ ...stamps, id, taskId, projectId: 'home', by: null, text: id, ...extra });
 const rule = (id: string, extra: Partial<Automation>): Automation => ({ ...automationDefaults(), ...stamps, id, ...extra });
 
 /** What is online: Carlos' own Inbox and tour, and a project that Priya works in too. */
@@ -48,6 +49,7 @@ function atHome(): DB {
       task('c', 'home', 'g2', { statusId: 'done', ownerId: 'priya', progress: 100, completedAt: stamps.updatedAt, order: 1 }),
       task('i', 'seed-inbox', 'seed-inbox-tasks'),
     ],
+    updates: [update('on a', 'a'), update('on i', 'i', { projectId: 'seed-inbox' }), update('on the tour', 'seed-t1', { projectId: 'seed-tour' }), update('lost', 'deleted task')],
     activities: [{ ...activityDefaults(), ...stamps, id: 'time', date: TODAY, title: 'Worked', projectId: 'home', taskId: 'a' }],
     routineChecks: { [TODAY]: ['seed-r1'] },
     dayNotes: { [TODAY]: 'Written at home', '2026-11-02': 'The day before' },
@@ -68,7 +70,7 @@ describe('adding a file', () => {
   const home = named(after.projects, 'home');
 
   it('brings everything that isn’t here, in projects only you see', () => {
-    expect(added).toEqual({ projects: 1, tasks: 4, activities: 1, routines: 0, notes: 2, automations: 0, views: 1 });
+    expect(added).toEqual({ projects: 1, tasks: 4, updates: 3, activities: 1, routines: 0, notes: 2, automations: 0, views: 1 });
     expect(known).toEqual({ projects: 2, tasks: 8 });
     expect(home).toMatchObject({ members: ['owner'], color: 'red', order: 8, createdAt: stamps.createdAt });
     expect(after.groups.filter((g) => g.projectId === home.id).map((g) => [g.name, g.order])).toEqual([['g1', 0], ['g2', 1]]);
@@ -99,6 +101,15 @@ describe('adding a file', () => {
     expect(query.get('status')).toBe(titled(after, 'a').statusId);
   });
 
+  it('brings updates, also those on tasks that are here already, as written by you back then', () => {
+    const on = (u: Update) => after.tasks.find((t) => t.id === u.taskId)!;
+    expect(after.updates.map((u) => [u.text, on(u).title, u.by, u.createdAt])).toEqual([
+      ['on a', 'a', 'owner', stamps.createdAt], ['on i', 'i', 'owner', stamps.createdAt], ['on the tour', 'Click a status to change it', 'owner', stamps.createdAt],
+    ]);
+    expect(after.updates.every((u) => u.projectId === on(u).projectId)).toBe(true);
+    expect(after.updates[2]).toMatchObject({ taskId: 'seed-t1', projectId: 'seed-tour' });
+  });
+
   it('goes by the names of statuses and people, and adds only those it needs', () => {
     const { statuses, people } = after.settings;
     expect(labels).toEqual(['Waiting', 'Luis', 'priya']);
@@ -120,9 +131,11 @@ describe('adding a file', () => {
     const shared = { ...after, projects: after.projects.map((p) => (p.name === 'home' ? { ...p, members: null } : p)) };
     const more = atHome();
     more.tasks.push(task('d', 'home', 'g1'));
+    more.updates.push(update('more on a', 'a'), update('on d', 'd'));
     const next = add(shared, more);
-    expect([next.added.projects, next.added.tasks]).toEqual([1, 1]);
+    expect([next.added.projects, next.added.tasks, next.added.updates]).toEqual([1, 1, 1]);
     const copy = named(next.after.projects, 'home (imported)');
+    expect(next.after.updates.at(-1)).toMatchObject({ text: 'on d', taskId: titled(next.after, 'd').id, projectId: copy.id });
     expect([copy.members, titled(next.after, 'd').projectId]).toEqual([['owner'], copy.id]);
     expect(next.after.groups).toEqual(expect.arrayContaining(shared.groups));
     // Even when that one is shared as well.
@@ -168,9 +181,20 @@ describe('a file with surprises', () => {
   it('doesn’t take the first person of another Daily for you', () => {
     const file = atHome();
     file.settings.people = [{ id: 'luis', name: 'Jorge', color: 'red', account: 'owner' }];
+    file.updates = [update('on b', 'b', { by: 'owner' })];
     const { after } = add(online(), file);
+    expect(after.updates).toMatchObject([{ by: null, text: 'Jorge: on b' }]);
     expect(after.settings.people.map((p) => [p.name, p.account ?? null])).toEqual([['Carlos Duarte', 'owner'], ['Jorge', null]]);
     expect(nameOf(after.settings.people, titled(after, 'b').ownerId)).toBe('Jorge');
+  });
+
+  it('goes by names for who wrote an update too, and keeps the name of someone who has no account here', () => {
+    const file = atHome();
+    file.settings.people = [['Carlos', 'x1'], ['PRIYA', 'x2'], ['Jorge', 'x3']].map(([name, account]) => ({ id: name, name, color: 'red', account }));
+    file.updates = [update('mine', 'a', { by: 'x1' }), update('hers', 'a', { by: 'x2' }), update('his', 'a', { by: 'x3' }), update('whose?', 'a', { by: 'x4' })];
+    const who = (here: DB, adding?: Adder) => add(here, file, adding).after.updates.map((u) => [u.by, u.text]);
+    expect(who(online())).toEqual([['owner', 'mine'], ['priya', 'hers'], [null, 'Jorge: his'], [null, 'whose?']]);
+    expect(who(buildSeed(TODAY), alone)).toEqual([[null, 'Carlos: mine'], [null, 'PRIYA: hers'], [null, 'Jorge: his'], [null, 'whose?']]);
   });
 
   it('finds a place for tasks whose group or project is gone', () => {
@@ -245,7 +269,7 @@ describe('the question before adding a file', () => {
     const file = atHome();
     file.automations = [rule('all', {})];
     expect(describeAdding(additions(online(), file, adder), true)).toBe(
-      'This adds 1 project, 4 tasks, 1 logged activity, 2 daily notes and 1 saved view. Nothing that is here now is changed or removed. ' +
+      'This adds 1 project, 4 tasks, 3 updates on tasks, 1 logged activity, 2 daily notes and 1 saved view. Nothing that is here now is changed or removed. ' +
         '2 projects and 8 tasks in the file are here already and stay as they are. Only you will see the new projects, until you share them. ' +
         'Also added to the statuses, priorities and people that everyone shares: Waiting, Luis, priya. ' +
         '1 automation is left out, because it would also work on other people’s projects.',

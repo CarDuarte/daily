@@ -1,9 +1,11 @@
-// What follows from a change: automations, the next occurrence of repeating tasks, and
-// notifications for other people. All of it is saved together with the change itself.
+// What follows from a change: automations, the next occurrence of repeating tasks, updates that are
+// deleted with their task, and notifications for other people. All of it is saved together with the
+// change itself.
 
-import type { Automation, Changes, DB, Notice, Project, Task } from '../types';
+import type { Automation, Changes, DB, Notice, Project, Task, Update } from '../types';
 import { type Context, type Message, runOnChanges } from './automations';
-import { isDone, statusOf } from './logic';
+import { clip, isDone, statusOf } from './logic';
+import { whoHears } from './mentions';
 import { accountOf } from './people';
 import { nextOccurrence } from './repeat';
 
@@ -18,7 +20,7 @@ export interface Effects {
 const MAX_SEPARATE = 3;
 
 export function withEffects(db: DB, changes: Changes, context: Context): Effects {
-  const automated = runOnChanges(db, changes, context);
+  const automated = runOnChanges(db, deleteUpdates(db, changes), context);
   const { changes: complete, next } = addNextOccurrences(db, automated.changes, context);
   const messages: Message[] = [...automated.messages, ...(context.accounts ? changesToTellOthers(db, complete, context) : [])];
   return { changes: deliver(complete, messages, context), ran: automated.ran, next };
@@ -54,10 +56,25 @@ function addNextOccurrences(db: DB, changes: Changes, { today, now, newId }: Con
   return next.length ? { changes: { ...changes, put: [...put, ...next.map((d) => ({ c: 'tasks' as const, d }))] }, next } : { changes, next };
 }
 
-/** Tells people when someone else gives them a task, changes the status of theirs, or shares a project. */
+/** Adds the updates of deleted tasks. They come after the tasks, so bringing them back begins with those too. */
+function deleteUpdates(db: DB, changes: Changes): Changes {
+  const tasks = new Set(changes.del.filter((x) => x.c === 'tasks').map((x) => x.id));
+  const updates = tasks.size ? db.updates.filter((u) => tasks.has(u.taskId)) : [];
+  return updates.length ? { ...changes, del: [...changes.del, ...updates.map((u) => ({ c: 'updates' as const, id: u.id }))] } : changes;
+}
+
+/** A text on one line and not too long: the server refuses a change with a notification of over 2,000 characters. */
+function brief(text: string, max: number): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const cut = clip(line, max);
+  return cut === line ? line : `${cut.trimEnd()}…`;
+}
+
+/** Tells people when someone else gives them a task, changes the status of theirs, writes on it or to them, or shares a project. */
 function changesToTellOthers(db: DB, changes: Changes, { me, myName, newId }: Context): Message[] {
   const tasks = new Map(db.tasks.map((t) => [t.id, t]));
   const projects = new Map(db.projects.map((p) => [p.id, p]));
+  const updates = new Map(db.updates.map((u) => [u.id, u]));
   const found = new Map<string, { to: string; kind: Notice['kind']; task: Task }[]>();
   const messages: Message[] = [];
 
@@ -71,6 +88,16 @@ function changesToTellOthers(db: DB, changes: Changes, { me, myName, newId }: Co
           const text = `${myName} shared the project “${project.name}” with you`;
           messages.push({ to, id: newId(), kind: 'shared', text, taskId: null, projectId: project.id });
         }
+      }
+    }
+    if (c === 'updates') {
+      const { id, taskId, projectId, text } = d as Update;
+      const task = tasks.get(taskId);
+      if (!task) continue;
+      // The notification has the update's id: nobody hears of the same one twice, and it opens there.
+      for (const { to, mentioned } of whoHears(db, task, text, me, updates.get(id)?.text).told) {
+        const what = `${mentioned ? 'mentioned you' : 'wrote'} on “${brief(task.title, 80)}”: ${brief(text, 120)}`;
+        messages.push({ to, id, kind: 'update', text: `${myName} ${what}`, taskId, projectId });
       }
     }
     if (c !== 'tasks') continue;

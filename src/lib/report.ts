@@ -1,9 +1,11 @@
 // A summary of a week or a month, to read here or paste into an email or a chat.
 
-import type { DB, Task } from '../types';
+import type { Account, DB, Task, Update } from '../types';
 import { addDays, formatDate, formatMinutes, fromKey, isoToKey, startOfWeek, toKey } from './dates';
 import { monthOf } from './insights';
 import { byOrder, isDone, kindOf, ownerOf, priorityRank } from './logic';
+import { nameOf } from './people';
+import { updatesOn } from './updates';
 
 export type Period = 'week' | 'month';
 export type ReportBy = 'project' | 'owner';
@@ -31,10 +33,12 @@ export interface ReportItem {
   id: string;
   title: string;
   detail: string;
+  /** What was written on the task in this period, in the order it happened. */
+  updates?: { id: string; text: string; detail: string }[];
 }
 
 export interface ReportSection {
-  key: 'done' | 'active' | 'next' | 'time' | 'notes';
+  key: 'done' | 'active' | 'updated' | 'next' | 'time' | 'notes';
   title: string;
   groups: { name: string; items: ReportItem[] }[];
   count: number;
@@ -53,9 +57,11 @@ export interface ReportOptions {
   ownerId?: string | null;
   projectId?: string | null;
   notes?: boolean;
+  /** Names the people who wrote updates and aren't in the list of task owners. */
+  accounts?: Pick<Account, 'id' | 'name'>[];
 }
 
-export function buildReport(db: DB, { range, by, today, ownerId = null, projectId = null, notes = false }: ReportOptions): Report {
+export function buildReport(db: DB, { range, by, today, ownerId = null, projectId = null, notes = false, accounts = [] }: ReportOptions): Report {
   const { settings } = db;
   const { from, to } = range;
   const projects = new Map(db.projects.map((p) => [p.id, p]));
@@ -99,6 +105,17 @@ export function buildReport(db: DB, { range, by, today, ownerId = null, projectI
       : []),
   ];
 
+  // Updates stand under their task where it is listed first. Tasks that aren't yet get a section of their own.
+  const inPeriod = updatesOn(db.updates.filter((u) => isoToKey(u.createdAt) >= from && isoToKey(u.createdAt) <= to));
+  const line = ({ id, by: writer, text, createdAt }: Update) => ({
+    id, text, detail: [writer && nameOf(settings, accounts, writer), formatDate(isoToKey(createdAt))].filter(Boolean).join(', '),
+  });
+  const written = new Map(tasks.filter((t) => inPeriod(t).length).map((t) => [t.id, inPeriod(t).map(line).reverse()]));
+  const listed = new Set(current ? [...done, ...active] : done);
+  const updated = tasks.filter((t) => written.has(t.id) && !listed.has(t)).sort(byPriority);
+  if (updated.length) sections.splice(current ? 2 : 1, 0, { key: 'updated', title: 'Also worked on', groups: grouped(updated, () => ''), count: updated.length });
+  for (const item of sections.filter((s) => s.key !== 'next').flatMap((s) => s.groups.flatMap((g) => g.items))) item.updates = written.get(item.id);
+
   const minutes = new Map<string, number>();
   for (const a of db.activities) {
     if (a.date < from || a.date > to || (projectId && a.projectId !== projectId)) continue;
@@ -132,7 +149,10 @@ export function toMarkdown({ title, sections }: Report): string {
     for (const g of s.groups) {
       if (g.name) lines.push('', `**${plainText(g.name)}**`, '');
       else lines.push('');
-      for (const i of g.items) lines.push(`- ${plainText(i.title)}${i.detail ? ` (${plainText(i.detail)})` : ''}`);
+      for (const i of g.items) {
+        lines.push(`- ${plainText(i.title)}${i.detail ? ` (${plainText(i.detail)})` : ''}`);
+        for (const u of i.updates ?? []) lines.push(`  - ${plainText(`${u.detail}: ${u.text}`)}`);
+      }
     }
   }
   return `${lines.join('\n')}\n`;
@@ -142,8 +162,9 @@ const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&am
 
 /** For pasting into Outlook, Word or Gmail with headings and lists. */
 export function toHtml({ title, sections }: Report): string {
+  const written = ({ updates }: ReportItem) => (updates ? `<ul>${updates.map((u) => `<li><span style="color:#666">${escapeHtml(u.detail)}:</span> ${escapeHtml(u.text).replaceAll('\n', '<br>')}</li>`).join('')}</ul>` : '');
   const items = (list: ReportItem[]) =>
-    `<ul>${list.map((i) => `<li>${escapeHtml(i.title)}${i.detail ? ` <span style="color:#666">(${escapeHtml(i.detail)})</span>` : ''}</li>`).join('')}</ul>`;
+    `<ul>${list.map((i) => `<li>${escapeHtml(i.title)}${i.detail ? ` <span style="color:#666">(${escapeHtml(i.detail)})</span>` : ''}${written(i)}</li>`).join('')}</ul>`;
   return `<h2>${escapeHtml(title)}</h2>${sections
     .filter((s) => s.count)
     .map((s) => `<h3>${escapeHtml(heading(s))}</h3>${s.groups.map((g) => (g.name ? `<p><b>${escapeHtml(g.name)}</b></p>` : '') + items(g.items)).join('')}`)

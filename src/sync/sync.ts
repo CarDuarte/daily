@@ -5,15 +5,16 @@
 // write turns out to be based on a version this tab hasn't seen, someone else or another device
 // saved something, and sync() fetches it, keeping the edits that are still waiting on top.
 
-import { errorMessage, toast } from '../actions/feedback';
+import { errorMessage, openTask, toast } from '../actions/feedback';
 import { onlyCounts } from '../lib/automations';
 import { todayKey } from '../lib/dates';
 import { buildSeed } from '../lib/logic';
-import { applyChanges, everything, fromServer, toCollections } from '../lib/wire';
+import { applyChanges, applyStored, everything, fromServer, toCollections } from '../lib/wire';
 import { dbAtom, openTaskAtom, sessionAtom, storageAtom, syncAtom, uploadsAtom } from '../state';
 import type { Changes, DB, Notice, RawCollections, SaveResult, SessionInfo } from '../types';
 import { api, ApiError, byteLength, setUser } from './api';
 import * as copy from './cache';
+import { eraseDrafts } from './drafts';
 import * as outbox from './outbox';
 
 const MAX_REQUEST_BYTES = 2_000_000;
@@ -90,8 +91,11 @@ async function deliver() {
 
 type Refused = NonNullable<SaveResult['refused']>;
 
+/** Nothing was saved in between that this tab doesn't show. Without a base, everything has to be loaded again. */
+const follows = (base: string | null) => base !== null && base === version;
+
 function accept({ base, version: next, refused = [] }: SaveResult): Refused {
-  if (base === version) version = next;
+  if (follows(base)) version = next;
   else behind = true;
   tell({ type: 'saved', base, version: next });
   return refused;
@@ -100,7 +104,10 @@ function accept({ base, version: next, refused = [] }: SaveResult): Refused {
 /** Names what was deleted, or isn't shared any more, before a change to it arrived. */
 function explain({ put }: Changes, refused: Refused): string | null {
   const db = dbAtom.get();
-  const lost = put.filter((p) => ['projects', 'groups', 'tasks', 'automations'].includes(p.c) && !onlyCounts(p) && refused.some((r) => r.c === p.c && r.id === p.d.id));
+  const late = put.filter((p) => !onlyCounts(p) && refused.some((r) => r.c === p.c && r.id === p.d.id));
+  // Someone's words only count when they are lost by themselves: with their task it is enough to name that.
+  const records = late.filter((p) => ['projects', 'groups', 'tasks', 'automations'].includes(p.c));
+  const lost = records.length ? records : late.filter((p) => p.c === 'updates' && 'text' in p.d);
   if (!lost.length) return null;
   const [{ c, d }] = lost;
   const name = c === 'tasks' ? db?.tasks.find((t) => t.id === d.id)?.title : c === 'projects' ? db?.projects.find((p) => p.id === d.id)?.name : undefined;
@@ -150,7 +157,7 @@ async function pull(): Promise<void> {
   }
   if (state.changes) {
     if (!db) return;
-    dbAtom.set(withWaiting(applyChanges(db, state.changes)));
+    dbAtom.set(withWaiting(applyStored(db, state.changes)));
     announce(db, state.changes);
   } else {
     storageAtom.set(state.storage);
@@ -175,8 +182,8 @@ function announce(before: DB, changes: Changes) {
   const fresh = changes.put.filter((p) => p.c === 'inbox' && !known.has(p.d.id) && !(p.d as Notice).read).map((p) => p.d as Notice);
   if (fresh.length > 2) toast(`${fresh.length} new notifications`);
   else {
-    for (const { text, taskId } of fresh) {
-      toast(text, 'info', taskId ? { label: 'Open', run: () => openTaskAtom.set(taskId) } : undefined);
+    for (const { id, text, taskId } of fresh) {
+      toast(text, 'info', taskId ? { label: 'Open', run: () => openTask(taskId, id) } : undefined);
     }
   }
 }
@@ -202,7 +209,9 @@ export async function showCopy(): Promise<boolean> {
   const db = saved && fromServer(saved.collections);
   if (!saved || !db || dbAtom.get()) return Boolean(dbAtom.get());
   openFor(saved.session);
-  version = saved.version;
+  // An earlier version of Daily leaves out what it doesn't know. Its copy will do until everything is loaded again.
+  const complete = Object.keys(toCollections(db)).every((c) => c in saved.collections);
+  version = complete ? saved.version : null;
   storageAtom.set(saved.storage);
   dbAtom.set(withWaiting(db));
   return true;
@@ -329,6 +338,7 @@ export function signedOut() {
 /** Erases everything this browser keeps, when you sign out yourself. */
 export function eraseLocal() {
   outbox.clear();
+  eraseDrafts();
   tell({ type: 'signed-out' });
   signedOut();
 }
@@ -359,7 +369,7 @@ function openChannel() {
     if (!db) return;
     if (message.type === 'changes') dbAtom.set(applyChanges(db, message.changes));
     else if (message.type === 'saved') {
-      if (message.base === version) version = message.version;
+      if (follows(message.base)) version = message.version;
       else behind = true;
       if (syncAtom.get().state !== 'saved') void sync();
     } else if (message.type === 'replaced') {

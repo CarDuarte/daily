@@ -77,6 +77,11 @@ export function formatTimestamp(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+/** "Today, 10:24", "Nov 10, 16:05", and with the year when that is another one. */
+export function formatMoment(iso: string): string {
+  return `${formatRelative(isoToKey(iso))}, ${new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+}
+
 export function formatMinutes(total: number): string {
   const m = Math.max(0, Math.round(total));
   const h = Math.floor(m / 60);

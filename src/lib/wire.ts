@@ -1,9 +1,9 @@
 // Converts between the app's in-memory DB and the record lists the server stores.
 
-import type { Changes, DB, EntityCollection, EntityMap, Put, RawCollections, RawRecord, Settings, Task, Timer, WireCollection, WireRecord } from '../types';
+import type { Changes, DB, EntityCollection, EntityMap, Put, RawCollections, RawRecord, Settings, Task, Timer, Update, WireCollection, WireRecord } from '../types';
 import { type Labels, list, type Prefs, READERS, readLabels, readPrefs } from './read';
 
-const ENTITY_COLLECTIONS: EntityCollection[] = ['projects', 'groups', 'tasks', 'automations', 'activities', 'routines', 'inbox'];
+const ENTITY_COLLECTIONS: EntityCollection[] = ['projects', 'groups', 'tasks', 'updates', 'automations', 'activities', 'routines', 'inbox'];
 
 const isEntity = (c: WireCollection): c is EntityCollection => (ENTITY_COLLECTIONS as string[]).includes(c);
 
@@ -72,6 +72,7 @@ export function fromServer(cols: RawCollections): DB | null {
     projects: readAll('projects', cols, settings),
     groups: readAll('groups', cols, settings),
     tasks: readAll('tasks', cols, settings).map((t) => withPlan(t, plans)),
+    updates: readAll('updates', cols, settings),
     automations: readAll('automations', cols, settings),
     activities: readAll('activities', cols, settings),
     routines: readAll('routines', cols, settings),
@@ -88,6 +89,7 @@ export function toCollections(db: DB): Record<WireCollection, WireRecord[]> {
     projects: db.projects.map((p) => withoutPersonal('projects', p)),
     groups: db.groups.map((g) => withoutPersonal('groups', g)),
     tasks: db.tasks.map((t) => withoutPersonal('tasks', t)),
+    updates: db.updates,
     automations: db.automations,
     activities: db.activities,
     routines: db.routines,
@@ -142,10 +144,11 @@ export const onlyChanged = <T extends object>(opened: object, now: T): Partial<T
 /** These have one value each, so they are always stored whole. */
 const WHOLE: WireCollection[] = ['routineChecks', 'dayNotes', 'plans'];
 
-function difference(c: WireCollection, before: RawRecord | undefined, after: RawRecord): Put | null {
+/** With `active` the time of a change is stored even when no other field differs. */
+function difference(c: WireCollection, before: RawRecord | undefined, after: RawRecord, active: boolean): Put | null {
   if (!before) return { c, d: after };
   const changed = changedFields(before, after);
-  if (!changed.length) return null;
+  if (!changed.length && !(active && before.updatedAt !== after.updatedAt)) return null;
   if (WHOLE.includes(c)) return { c, d: after };
   if ('updatedAt' in after) changed.push('updatedAt');
   return { c, d: Object.fromEntries(['id', ...changed].map((key) => [key, after[key]])) as RawRecord, patch: true };
@@ -158,8 +161,10 @@ function difference(c: WireCollection, before: RawRecord | undefined, after: Raw
  */
 export function toStore(db: DB, changes: Changes): Changes {
   const put: Put[] = [];
+  /** Tasks that an update is written on. That counts as activity, although nothing about the task itself changes. */
+  const active = new Set<unknown>();
   const add = (c: WireCollection, before: RawRecord | undefined, after: RawRecord) => {
-    const change = difference(c, before, after);
+    const change = difference(c, before, after, c === 'tasks' && active.has(after.id));
     if (change) put.push(change);
   };
   const byId = new Map<WireCollection, Map<string, WireRecord>>();
@@ -170,6 +175,8 @@ export function toStore(db: DB, changes: Changes): Changes {
   };
   const prefs = prefsOf(db.settings);
   const toggle = (ids: string[], id: string, on: boolean) => (on ? [...ids.filter((x) => x !== id), id] : ids.filter((x) => x !== id));
+  for (const { c, d } of changes.put) if (c === 'updates') active.add((d as Update).taskId);
+  for (const { c, id } of changes.del) if (c === 'updates') active.add(find(c, id)?.taskId);
 
   for (const { c, d } of changes.put) {
     const before = find(c, d.id);
@@ -212,8 +219,28 @@ export function combine(list: Changes[]): Changes {
   return notify.length ? { ...joined, notify } : joined;
 }
 
+/**
+ * An update always is in the project of its task: those that are with it go along when it moves, and
+ * a new one goes where the task is by now. The server does the same (see postgres.js).
+ */
+function placeUpdates(before: DB, next: DB, put: Put[]): DB {
+  const placed = (c: WireCollection) => new Set(put.filter((p) => p.c === c && 'projectId' in p.d).map((p) => p.d.id));
+  const [moved, written] = [placed('tasks'), placed('updates')];
+  if (!moved.size && !written.size) return next;
+  const [from, to] = [before, next].map(({ tasks }) => new Map(tasks.map((t) => [t.id, t.projectId])));
+  const updates = next.updates.map((u) => {
+    const projectId = to.get(u.taskId) ?? u.projectId;
+    const goes = written.has(u.id) || (moved.has(u.taskId) && u.projectId === from.get(u.taskId));
+    return goes && projectId !== u.projectId ? { ...u, projectId } : u;
+  });
+  return { ...next, updates };
+}
+
 /** Applies a batch to the in-memory DB exactly as the server will store it. */
-export function applyChanges(db: DB, changes: Changes): DB {
+export const applyChanges = (db: DB, changes: Changes): DB => placeUpdates(db, applyStored(db, changes), changes.put);
+
+/** Takes over changes the server has stored, as they are. What only a newer version of Daily knows is left out. */
+export function applyStored(db: DB, changes: Changes): DB {
   const next: DB = { ...db };
   const puts = new Map<EntityCollection, Map<string, Put>>();
   const dels = new Map<EntityCollection, Set<string>>();
@@ -225,7 +252,7 @@ export function applyChanges(db: DB, changes: Changes): DB {
       dels.get(c)!.add(id);
     } else if (c === 'meta') {
       if (id === 'timer') next.timer = null;
-    } else {
+    } else if (c in next) {
       next[c] = { ...next[c] } as never;
       delete next[c][id];
       if (c === 'plans') planned.add(id);
@@ -246,7 +273,7 @@ export function applyChanges(db: DB, changes: Changes): DB {
       next.routineChecks = { ...next.routineChecks, [d.id]: list<string>(rec.routineIds) };
     } else if (c === 'dayNotes') {
       next.dayNotes = { ...next.dayNotes, [d.id]: typeof rec.text === 'string' ? rec.text : '' };
-    } else {
+    } else if (c === 'plans') {
       next.plans = { ...next.plans, [d.id]: typeof rec.date === 'string' ? rec.date : null };
       planned.add(d.id);
     }

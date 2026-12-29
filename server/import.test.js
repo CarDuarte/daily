@@ -17,6 +17,7 @@ const project = (id, members) => [
   { c: 'projects', d: { ...stamps, id, name: `Project ${id}`, members } },
   { c: 'groups', d: { ...stamps, id: `${id}-g`, projectId: id, name: 'Tasks' } },
   { c: 'tasks', d: { ...stamps, id: `${id}-t`, projectId: id, groupId: `${id}-g`, title: `Task in ${id}`, statusId: 'todo', ownerId: 'p-ben' } },
+  { c: 'updates', d: { ...stamps, id: `${id}-u`, projectId: id, taskId: `${id}-t`, by: 'ben', text: `Update in ${id}` } },
   { c: 'automations', d: { ...stamps, id: `${id}-r`, projectId: id, when: { on: 'created' }, if: [], then: [{ do: 'owner', value: 'p-ben' }] } },
 ];
 
@@ -58,13 +59,13 @@ describe('importing a file', () => {
     const { ana, ben, seenBy, importAs } = await team();
     const [bens, anas] = [await seenBy(ben), await seenBy(ana)];
     // Every id is one that Ben uses, also in the project that Ana can't see.
-    const file = JSON.parse(JSON.stringify(bens).replaceAll('Project ', 'Taken over: ').replaceAll('Task in ', 'Taken over: ').replaceAll('Ben’s', 'Ana’s'));
+    const file = JSON.parse(JSON.stringify(bens).replaceAll('Project ', 'Taken over: ').replaceAll('Task in ', 'Taken over: ').replaceAll('Update in ', 'Taken over: ').replaceAll('Ben’s', 'Ana’s'));
     file.tasks.push(...file.projects.map((p) => ({ ...file.tasks[0], id: `${p.id}-t2`, projectId: p.id, groupId: `${p.id}-g`, title: 'One more' })));
     file.automations.push({ ...file.automations.find((r) => r.projectId === null), id: 'another one for every project' });
 
     const { refused, added, leftOut } = await importAs(ana, people[0], file);
     expect(refused).toEqual([]);
-    expect(added).toMatchObject({ projects: 3, tasks: 4, activities: 1, routines: 1, notes: 1 });
+    expect(added).toMatchObject({ projects: 3, tasks: 4, updates: 1, activities: 1, routines: 1, notes: 1 });
     expect(leftOut).toBe(1); // It would work on Ben's tasks from now on.
     expect(records(await seenBy(ben))).toEqual(records(bens));
 
@@ -74,6 +75,10 @@ describe('importing a file', () => {
     expect(fresh.map((p) => [p.name, p.members])).toEqual([
       ['Taken over: both (imported)', ['owner']], ['Taken over: open (imported)', ['owner']], ['Taken over: bens', ['owner']],
     ].sort((a, b) => fresh.findIndex((p) => p.name === a[0]) - fresh.findIndex((p) => p.name === b[0])));
+
+    // The updates on tasks that Ben has too stay as they are. The other one comes with its task.
+    const [update] = after.updates.filter((u) => u.text.startsWith('Taken over'));
+    expect([after.updates.length, update.by, after.tasks.find((t) => t.id === update.taskId)]).toMatchObject([anas.updates.length + 1, 'ben', { title: 'Taken over: bens', projectId: update.projectId }]);
 
     // A second time there is nothing left to add, and Ben can add the same file for himself.
     expect((await importAs(ana, people[0], file)).changes.put).toEqual([]);

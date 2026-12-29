@@ -1,9 +1,10 @@
 // Which tasks a list shows. A filter is kept in the page's address, like "status=stuck&tag=network".
 
-import type { Settings, Task } from '../types';
+import type { DB, Settings, Task, Update } from '../types';
 import { addDays, diffDays, isoToKey, todayKey } from './dates';
 import { isDone, priorityRank, statusOf } from './logic';
 import { dueDatesOf } from './subtasks';
+import { updatesOn } from './updates';
 
 export type Facet = 'status' | 'priority' | 'owner' | 'tag' | 'project';
 export type Due = 'overdue' | 'today' | 'week' | 'none';
@@ -65,11 +66,12 @@ export const isFiltering = (filter: Filter) => filter.text.trim() !== '' || coun
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean);
 
-export const textOf = (task: Task) =>
-  plain([task.title, ...task.tags.map((t) => `#${t}`), task.notes, ...task.files.map((f) => f.name), ...task.subtasks.map((s) => s.title)].join('\n'));
+export const textOf = (task: Task, updates: Update[]) =>
+  plain([task.title, ...task.tags.map((t) => `#${t}`), task.notes, ...updates.map((u) => u.text), ...task.files.map((f) => f.name), ...task.subtasks.map((s) => s.title)].join('\n'));
 
-export function matcher(filter: Filter, settings: Settings, today = todayKey()): (task: Task) => boolean {
+export function matcher(filter: Filter, { settings, updates }: Pick<DB, 'settings' | 'updates'>, today = todayKey()): (task: Task) => boolean {
   const words = wordsOf(filter.text);
+  const written = updatesOn(words.length ? updates : []);
   const { status, priority, owner, tag, project } = filter.picked;
   const known = (list: { id: string }[], id: string | null) => (id !== null && list.some((l) => l.id === id) ? id : NONE);
   const fits = (picked: string[], value: string) => !picked.length || picked.includes(value);
@@ -88,7 +90,7 @@ export function matcher(filter: Filter, settings: Settings, today = todayKey()):
     }
     if (filter.idle && (!open || diffDays(today, isoToKey(task.updatedAt)) < filter.idle)) return false;
     if (!words.length) return true;
-    const text = textOf(task);
+    const text = textOf(task, written(task));
     return words.every((word) => text.includes(word));
   };
 }

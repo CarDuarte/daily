@@ -45,7 +45,7 @@ export function MyWorkPage() {
   const { sections, visible } = useMemo(() => {
     const archived = new Set(db.projects.filter((p) => p.status === 'archived').map((p) => p.id));
     const inScope = db.tasks.filter((t) => !archived.has(t.projectId) && (showDone || !isDone(db.settings, t)));
-    return { visible: inScope, sections: buildSections(db, inScope.filter(matcher(filter, db.settings)), groupBy) };
+    return { visible: inScope, sections: buildSections(db, inScope.filter(matcher(filter, db)), groupBy) };
   }, [db, filter, showDone, groupBy]);
 
   const order = sections.filter((s) => !collapsed.has(s.key)).flatMap((s) => s.tasks.map((t) => t.id));

@@ -25,6 +25,7 @@ import { FilesSection, useFileDrop } from './Files';
 import { TagSuggestions } from './Selection';
 import { SubtasksSection } from './Subtasks';
 import { dueTone } from './TaskCells';
+import { UpdatesSection } from './Updates';
 import {
   AutoSaveText,
   Avatar,
@@ -276,6 +277,8 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
             </a>
           ))}
         </section>
+
+        <UpdatesSection task={task} />
 
         <FilesSection task={task} project={project} />
 

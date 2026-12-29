@@ -12,6 +12,7 @@ import type {
   StatusKind,
   Subtask,
   Task,
+  Update,
   User,
 } from '../types';
 import { addDays, weekday } from './dates';
@@ -87,6 +88,11 @@ export function subtaskDefaults(): Omit<Subtask, 'id' | 'title'> {
   return { done: false, statusId: null, dueDate: null };
 }
 
+/** With its times, which the others leave out: lists are sorted by them, so one that came without mustn't break those. */
+export function updateDefaults(): Omit<Update, 'id'> {
+  return { taskId: '', projectId: '', by: null, text: '', createdAt: '', updatedAt: '' };
+}
+
 export function activityDefaults(): Omit<Activity, 'id' | 'date' | 'createdAt' | 'updatedAt'> {
   return { startTime: null, minutes: 30, title: '', projectId: null, taskId: null, notes: '' };
 }
@@ -126,6 +132,9 @@ export const projectStatusLabel = (status: ProjectStatus) =>
 
 /** Shortens a text without cutting an emoji in half, which the database couldn't store. */
 export const clip = (text: string, max: number) => [...text].slice(0, max).join('');
+
+/** "Ana, Ben and Eva" */
+export const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 // ---------- statuses, priorities & people
 
@@ -325,7 +334,7 @@ export function buildSeed(today: string, user?: User | null): DB {
       statusId: 'working',
       priorityId: 'medium',
       progress: 33,
-      notes: 'Every task has notes, subtasks, dates, tags and a time log. Subtasks have their own status and due date, and checking them moves the progress bar.',
+      notes: 'Every task has notes, updates, subtasks, dates, tags and a time log. Subtasks have their own status and due date, and checking them moves the progress bar.',
       subtasks: [
         { ...subtaskDefaults(), id: 'seed-s1', title: 'Open the task', done: true },
         { ...subtaskDefaults(), id: 'seed-s2', title: 'Check a subtask' },
@@ -348,6 +357,7 @@ export function buildSeed(today: string, user?: User | null): DB {
     projects,
     groups,
     tasks,
+    updates: [],
     automations: [],
     activities: [],
     routines,

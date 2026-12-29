@@ -204,6 +204,26 @@ on conflict (space, collection, id) do update
 set data = coalesce(daily_data.data, '{}') || excluded.data, version = excluded.version, updated_at = now()
 returning collection, id`;
 
+// An update always is in the project of its task, because that decides who sees it. So when a task
+// moves, the updates that are with it go along, also those that whoever moves it doesn't know of.
+// This comes before the tasks themselves move, and `r` are the tasks.
+const TAKE_ALONG_SQL = `update daily_data as u
+set project_id = r->>'p', data = u.data || jsonb_build_object('projectId', r->>'p'), version = s.version, updated_at = now()
+from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
+  join daily_data as t on t.space = r->>'s' and t.collection = r->>'c' and t.id = r->'d'->>'id'
+where t.data is not null and t.project_id is distinct from r->>'p' and ${visible('t')} and ${MAY_ENTER}
+  and u.space = t.space and u.collection = 'updates' and u.data is not null and u.data->>'taskId' = t.id and u.project_id = t.project_id`;
+
+// Whoever writes an update may not know yet that its task has moved, so it goes where that is now. `r`
+// are the updates. For a task this person can't see nothing happens: then the update isn't with it,
+// and the app shows it to nobody.
+const PLACE_SQL = `update daily_data as u
+set project_id = t.project_id, data = u.data || jsonb_build_object('projectId', t.project_id), version = s.version, updated_at = now()
+from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s', daily_data as t
+where u.space = r->>'s' and u.collection = r->>'c' and u.id = r->'d'->>'id' and u.data is not null and ${visible('u')}
+  and t.space = u.space and t.collection = 'tasks' and t.id = u.data->>'taskId' and t.data is not null and ${visible('t')}
+  and u.project_id is distinct from t.project_id`;
+
 // $2 is a list of { s: space, c: collection, id }.
 const DELETE_SQL = `update daily_data as t set data = null, version = s.version, updated_at = now()
 from jsonb_array_elements($2::jsonb) as r join daily_spaces as s on s.space = r->>'s'
@@ -350,6 +370,15 @@ const DELETE_UNSEEN_FILES_SQL = `update daily_files set key = null, info = null 
 
 const DELETE_UNSEEN_SQL = `delete from daily_data where space = '${TEAM}' and project_id in (${UNSEEN})`;
 
+// Updates that aren't with a task any more, because whoever deleted it didn't know of them, or whoever
+// wrote them didn't know that it was gone. For a day they wait for it, in case it is brought back.
+const DELETE_LEFT_BEHIND_SQL = `update daily_data as u set data = null, version = s.version, updated_at = now()
+from daily_spaces as s
+where s.space = '${TEAM}' and u.space = '${TEAM}' and u.collection = 'updates' and u.data is not null and not exists (
+  select 1 from daily_data as t where t.space = '${TEAM}' and t.collection = 'tasks' and t.id = u.data->>'taskId'
+    and t.project_id is not distinct from u.project_id and (t.data is not null or t.updated_at > now() - interval '1 day')
+)`;
+
 const TIDY_SQL = `with gone as (
   delete from daily_data where (data is null or collection = 'inbox') and updated_at < now() - interval '60 days' returning space, version
 )
@@ -460,10 +489,12 @@ export function createPostgresStorage(db, { today = () => new Date().toISOString
       },
     },
 
-    /** Removes old notifications and traces of deleted records. */
+    /** Removes old notifications, updates whose task is gone, and traces of deleted records. */
     async tidy() {
       await transaction([
         [LOCK_SPACES_SQL, []],
+        [`update daily_spaces set version = version + 1 where space = '${TEAM}'`, []],
+        [DELETE_LEFT_BEHIND_SQL, []],
         [TIDY_SQL, []],
       ]);
     },
@@ -488,8 +519,10 @@ function createStore(userId, { query, transaction, today }) {
     return [
       [UPSERT_SQL, rows((x) => isProject(x) && !x.patch)],
       [PATCH_SQL, rows((x) => isProject(x) && x.patch)],
+      [TAKE_ALONG_SQL, rows((x) => x.c === 'tasks' && 'projectId' in x.d)],
       [UPSERT_SQL, rows((x) => !isProject(x) && !x.patch)],
       [PATCH_SQL, rows((x) => !isProject(x) && x.c !== 'meta' && x.patch)],
+      [PLACE_SQL, rows((x) => x.c === 'updates' && 'projectId' in x.d)],
       [PATCH_META_SQL, rows((x) => x.c === 'meta' && x.patch)],
     ]
       .filter(([, list]) => list.length)

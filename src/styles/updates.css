@@ -1,0 +1,183 @@
+/* ========================================================================== Updates on a task */
+
+/* One line until you begin to write; then it grows, and shows who will hear of it. */
+.update-form {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.update-form:hover {
+  border-color: var(--ink-3);
+}
+
+.update-form:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 26%, transparent);
+}
+
+.update-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 50vh;
+  padding: 10px 14px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1.55;
+  resize: none;
+  /* Room for the buttons below it when a phone scrolls it out from behind the keyboard. */
+  scroll-margin-block: 24px 90px;
+}
+
+.update-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 8px 8px;
+}
+
+.update-form:not(.open) .update-foot {
+  display: none;
+}
+
+.update-foot > p {
+  padding-left: 6px;
+}
+
+.update-foot > .icon-btn + p {
+  padding-left: 0;
+}
+
+.update-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.update-names .btn {
+  padding-left: 5px;
+  border-radius: 999px;
+}
+
+/* What happened, as stops on the way so far. Like the day's log it is in gray: the color is for what lies ahead. */
+.updates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.update {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 12px;
+  padding: 8px 4px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.update:hover {
+  background: var(--surface-2);
+}
+
+.update::before {
+  content: '';
+  position: absolute;
+  left: 13.5px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--meter-track);
+}
+
+.update:first-child::before {
+  top: 18px;
+}
+
+.updates:not(.more) .update:last-child::before {
+  bottom: calc(100% - 18px);
+}
+
+.update > .avatar,
+.update-stop {
+  position: relative;
+}
+
+/* Without accounts there is only you, so a stop is enough. */
+.update-stop {
+  width: 13px;
+  height: 13px;
+  margin: 4px 0 0 4.5px;
+  border: 3px solid var(--axis);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.update-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-height: 22px;
+  padding-right: 36px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.update-head strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.update-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.update-text b {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.update .update-form {
+  margin-top: 6px;
+}
+
+/* On the line with the name, so the text below has the whole width. */
+.update > .icon-btn {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+}
+
+.update:hover .reveal,
+.update:focus-within .reveal {
+  opacity: 1;
+}
+
+.update.wanted {
+  animation: wanted 2s var(--ease);
+}
+
+.earlier {
+  justify-self: start;
+  margin: -8px 0 0 28px;
+}
+
+/* The larger area to hit reaches into the space above, not into the text. */
+@media (max-width: 900px), (pointer: coarse) {
+  .update > .icon-btn {
+    top: -3px;
+    right: 0;
+  }
+}
